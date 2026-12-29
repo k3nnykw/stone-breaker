@@ -1,0 +1,264 @@
+/**
+ * Stone Breaker — 3-Act Canonical 12-Floor Planar Branching DAG & Run Manager.
+ * Matches docs/04-bowls-charms-and-runs.md §3 verbatim (0 crossed edges, exact node pools).
+ */
+
+import { BOWLS, CARDS, CHARMS, ENCOUNTERS, MYSTERY_EVENTS, STARTER_DECK } from './content.js';
+
+const SAVE_KEY = 'stoneBreaker_savedRun_v1';
+const META_KEY = 'stoneBreaker_meta_v1';
+
+// Deterministic Mulberry32 PRNG for reproducible runs
+export function createRng(seed) {
+  let a = seed >>> 0;
+  return function rng() {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleWith(arr, rng) {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/**
+ * Generates the canonical 12-floor planar branching DAG (docs/04 §3):
+ * Floors 1–4 (Act I), 5–8 (Act II), 9–12 (Act III).
+ * Strictly planar (zero crossing edges), in-degree >= 1, out-degree >= 1.
+ */
+export function generateDungeonMap(seed = Date.now(), showcaseOrder = false) {
+  const rng = createRng(seed);
+  const pools = [
+    { floor: 1, act: 1, types: ['combat', 'combat'], permute: false },
+    { floor: 2, act: 1, types: ['combat', 'elite', 'event'], permute: true },
+    { floor: 3, act: 1, types: ['shrine', 'combat', 'merchant'], permute: true },
+    { floor: 4, act: 1, types: ['boss'], permute: false },
+    { floor: 5, act: 2, types: ['combat', 'combat', 'combat'], permute: false },
+    { floor: 6, act: 2, types: ['merchant', 'combat', 'event'], permute: true },
+    { floor: 7, act: 2, types: ['shrine', 'elite', 'combat'], permute: true },
+    { floor: 8, act: 2, types: ['boss'], permute: false },
+    { floor: 9, act: 3, types: ['combat', 'event', 'combat'], permute: true },
+    { floor: 10, act: 3, types: ['merchant', 'combat', 'elite'], permute: true },
+    { floor: 11, act: 3, types: ['shrine', 'elite'], permute: true },
+    { floor: 12, act: 3, types: ['boss'], permute: false },
+  ];
+
+  const actCombats = {
+    1: ENCOUNTERS.filter(e => e.act === 1 && e.tier === 'combat').map(e => e.id),
+    2: ENCOUNTERS.filter(e => e.act === 2 && e.tier === 'combat').map(e => e.id),
+    3: ENCOUNTERS.filter(e => e.act === 3 && e.tier === 'combat').map(e => e.id),
+  };
+  const actElite = { 1: 'a1_elite', 2: 'a2_elite', 3: 'a3_elite' };
+  const actBoss = { 1: 'a1_boss', 2: 'a2_boss', 3: 'a3_boss' };
+
+  const floors = pools.map(spec => {
+    const types = (spec.permute && !showcaseOrder) ? shuffleWith(spec.types, rng) : spec.types.slice();
+    return types.map((type, lane) => {
+      let encounterId = null;
+      if (type === 'combat') {
+        if (spec.floor === 1) encounterId = 'a1_c1';
+        else if (spec.act === 1) {
+          const list = actCombats[1].filter(id => id !== 'a1_c1');
+          encounterId = list[Math.floor(rng() * list.length)];
+        } else {
+          const list = actCombats[spec.act];
+          encounterId = list[Math.floor(rng() * list.length)];
+        }
+      } else if (type === 'elite') {
+        encounterId = actElite[spec.act];
+      } else if (type === 'boss') {
+        encounterId = actBoss[spec.act];
+      }
+      return {
+        id: `f${spec.floor}_l${lane}`,
+        floor: spec.floor,
+        act: spec.act,
+        lane,
+        lanesOnFloor: types.length,
+        type,
+        encounterId,
+        next: [],
+        visited: false,
+      };
+    });
+  });
+
+  // Wire strictly planar non-crossing outgoing edges
+  for (let fIdx = 0; fIdx < floors.length - 1; fIdx++) {
+    const cur = floors[fIdx];
+    const nxt = floors[fIdx + 1];
+    if (cur.length === 2 && nxt.length === 3) {
+      cur[0].next.push(nxt[0].id, nxt[1].id);
+      cur[1].next.push(nxt[1].id, nxt[2].id);
+    } else if (cur.length === 3 && nxt.length === 3) {
+      for (let i = 0; i < 3; i++) cur[i].next.push(nxt[i].id);
+      // Adjacent pair (0,1): pick 0->1 OR 1->0 (never both -> 0 crossings)
+      if (rng() < 0.5) cur[0].next.push(nxt[1].id); else cur[1].next.push(nxt[0].id);
+      // Adjacent pair (1,2): pick 1->2 OR 2->1 (never both -> 0 crossings)
+      if (rng() < 0.5) cur[1].next.push(nxt[2].id); else cur[2].next.push(nxt[1].id);
+    } else if (cur.length === 3 && nxt.length === 2) {
+      cur[0].next.push(nxt[0].id);
+      cur[1].next.push(nxt[0].id, nxt[1].id);
+      cur[2].next.push(nxt[1].id);
+    } else if (nxt.length === 1) {
+      for (const n of cur) n.next.push(nxt[0].id);
+    } else if (cur.length === 1) {
+      for (const target of nxt) cur[0].next.push(target.id);
+    }
+  }
+
+  return floors;
+}
+
+export function loadMeta() {
+  const defaults = {
+    tutorialDone: localStorage.getItem('stoneBreaker_tutorialDone') === 'true',
+    runsPlayed: 0,
+    runsWon: 0,
+    bestMultiCapture: 0,
+    assistMode: true,
+    confirmTap: 'auto', // 'auto' | 'always' | 'off'
+    muted: false,
+    musicEnabled: true,
+    shownHints: {},
+  };
+  try {
+    const raw = localStorage.getItem(META_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        ...defaults,
+        ...parsed,
+        shownHints: { ...defaults.shownHints, ...(parsed?.shownHints || {}) },
+      };
+    }
+  } catch {}
+  return defaults;
+}
+
+export function saveMeta(meta) {
+  try {
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+    localStorage.setItem('stoneBreaker_tutorialDone', meta.tutorialDone ? 'true' : 'false');
+  } catch {}
+}
+
+export function loadSavedRun() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveRunState(run) {
+  try {
+    if (!run) localStorage.removeItem(SAVE_KEY);
+    else localStorage.setItem(SAVE_KEY, JSON.stringify(run));
+  } catch {}
+}
+
+export function createNewRun(bowlId = 'kaya', seed = Date.now()) {
+  const rng = createRng(seed);
+  const bowl = BOWLS[bowlId] || BOWLS.kaya;
+  const deck = STARTER_DECK.map(cid => ({ cardId: cid, upgraded: false }));
+  for (const ec of bowl.extraCards) deck.push({ cardId: ec, upgraded: false });
+
+  const charmPool = shuffleWith(Object.keys(CHARMS), rng);
+  const charms = [];
+  for (let i = 0; i < bowl.startCharms; i++) {
+    if (charmPool.length) charms.push(charmPool.pop());
+  }
+
+  return {
+    seed,
+    bowlId: bowl.id,
+    hearts: bowl.maxHearts,
+    maxHearts: bowl.maxHearts,
+    gold: bowl.startGold,
+    deck,
+    charms,
+    availableCharms: charmPool,
+    floors: generateDungeonMap(seed),
+    currentNodeId: null, // null -> choose Floor 1 lane 0 or 1
+    currentFloor: 0,
+    act: 1,
+    purgeCount: 0,
+    shrinePurgeUsedAct: {},
+    stats: {
+      floorsCleared: 0,
+      totalTurns: 0,
+      totalCaptures: 0,
+      totalSente: 0,
+      bestSingleCapture: 0,
+    },
+  };
+}
+
+export function getReachableNodeIds(run) {
+  if (!run.currentNodeId) {
+    return new Set(run.floors[0].map(n => n.id));
+  }
+  const cur = findNode(run, run.currentNodeId);
+  if (!cur) return new Set();
+  return new Set(cur.next);
+}
+
+export function findNode(run, nodeId) {
+  for (const row of run.floors) {
+    for (const n of row) {
+      if (n.id === nodeId) return n;
+    }
+  }
+  return null;
+}
+
+export function rollCardOffers(run, { tier = 'combat' } = {}) {
+  const count = run.charms.includes('carvers_chisel') ? 4 : 3;
+  let pool = Object.keys(CARDS);
+  if (tier === 'elite') {
+    pool = pool.filter(id => CARDS[id].rarity === 'uncommon' || CARDS[id].rarity === 'rare');
+  }
+  const shuffled = shuffleWith(pool, Math.random);
+  return shuffled.slice(0, count).map(cardId => ({ cardId, upgraded: false }));
+}
+
+export function rollMerchantStock(run) {
+  const rares = Object.keys(CARDS).filter(id => CARDS[id].rarity === 'rare');
+  const others = Object.keys(CARDS).filter(id => CARDS[id].rarity !== 'rare');
+  const rarePick = rares[Math.floor(Math.random() * rares.length)];
+  const otherPicks = shuffleWith(others, Math.random).slice(0, 3);
+  const cards = shuffleWith([rarePick, ...otherPicks], Math.random).map(cardId => {
+    const def = CARDS[cardId];
+    const price = def.rarity === 'rare' ? 135 : (def.rarity === 'uncommon' ? 85 : 55);
+    return { cardId, upgraded: false, price, sold: false };
+  });
+
+  const avail = run.availableCharms.filter(id => !run.charms.includes(id));
+  const charmIds = shuffleWith(avail, Math.random).slice(0, 3);
+  const charms = charmIds.map(id => ({ charmId: id, price: CHARMS[id].price, sold: false }));
+
+  const basePurge = 75 + run.purgeCount * 25;
+  const purgeCost = run.charms.includes('lantern_clarity') ? Math.floor(basePurge * 0.5) : basePurge;
+  const rerollCost = BOWLS[run.bowlId].freeRerolls ? 0 : 25;
+
+  return { cards, charms, purgeCost, rerollCost, purgedThisVisit: false };
+}
+
+export function rollMysteryEvent(run) {
+  const idx = Math.floor(Math.random() * MYSTERY_EVENTS.length);
+  return MYSTERY_EVENTS[idx];
+}
+
+export function getEncounterById(id) {
+  return ENCOUNTERS.find(e => e.id === id) || ENCOUNTERS[0];
+}

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#15323c"/>
+      <stop offset="100%" stop-color="#071017"/>
+    </radialGradient>
+    <radialGradient id="wstone" cx="35%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="65%" stop-color="#dce7f0"/>
+      <stop offset="100%" stop-color="#8da1b4"/>
+    </radialGradient>
+    <radialGradient id="bstone" cx="35%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#4e4456"/>
+      <stop offset="55%" stop-color="#1c1722"/>
+      <stop offset="100%" stop-color="#0a070e"/>
+    </radialGradient>
+  </defs>
+  <rect width="256" height="256" rx="48" fill="url(#bg)"/>
+  <rect x="28" y="28" width="200" height="200" rx="22" fill="#2d343d" stroke="#d4a853" stroke-width="6"/>
+  <g stroke="#d4a853" stroke-opacity="0.45" stroke-width="3">
+    <line x1="68" y1="56" x2="68" y2="200"/>
+    <line x1="128" y1="56" x2="128" y2="200"/>
+    <line x1="188" y1="56" x2="188" y2="200"/>
+    <line x1="56" y1="68" x2="200" y2="68"/>
+    <line x1="56" y1="128" x2="200" y2="128"/>
+    <line x1="56" y1="188" x2="200" y2="188"/>
+  </g>
+  <circle cx="128" cy="128" r="34" fill="none" stroke="#4beeff" stroke-width="5"/>
+  <circle cx="128" cy="128" r="27" fill="url(#bstone)" stroke="#ff5e36" stroke-width="3"/>
+  <polygon points="116,124 125,128 117,131" fill="#ff5a2e"/>
+  <polygon points="140,124 131,128 139,131" fill="#ff5a2e"/>
+  <circle cx="68" cy="128" r="22" fill="url(#wstone)"/>
+  <circle cx="188" cy="128" r="22" fill="url(#wstone)"/>
+  <circle cx="128" cy="68" r="22" fill="url(#wstone)"/>
+  <circle cx="128" cy="188" r="22" fill="none" stroke="#ffe066" stroke-width="4" stroke-dasharray="7 5"/>
+</svg>

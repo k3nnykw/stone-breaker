@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stone Breaker JS Engine Tests</title>
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+</head>
+<body style="background:#0a1118;color:#eaf2f8;font-family:monospace;padding:20px;">
+<pre id="out">Running...</pre>
+<script type="module">
+import {
+  BLACK, BOARD_CACHE_STATS, CRACKED, EMPTY, WHITE, GoBoard, parseCoord,
+  planEnemyIntents, applySenteDenial, resolveEnemyIntents, evaluateTwoEyeEruptions,
+} from './src/engine/goBoard.js';
+import { BOWLS, CARDS, CHARMS, ENCOUNTERS, MYSTERY_EVENTS, buildBoardFromEncounter } from './src/engine/content.js';
+import { CombatState } from './src/engine/combat.js';
+import { createNewRun, generateDungeonMap, getEncounterById } from './src/engine/runManager.js';
+import { TutorialController } from './src/engine/tutorial.js';
+import { computeBoardGeometry, getStone3DParams, PINHOLE_D_MULT, MAX_THETA_DEG, MIN_ROW9_HIT_PT } from './src/render/renderer.js';
+import { computeCardFanLayout } from './src/ui/hud.js';
+
+const results = [];
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, pass: true });
+  } catch (err) {
+    results.push({ name, pass: false, error: String(err?.stack || err) });
+  }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg || 'Assertion failed'); }
+function eq(a, b, msg) { if (a !== b) throw new Error(`${msg || 'Mismatch'}: got ${a}, expected ${b}`); }
+
+test('1. Single-stone Atari & Capture', () => {
+  const b = new GoBoard();
+  b.setStone(4, 4, BLACK);
+  b.setStone(3, 4, WHITE); b.setStone(5, 4, WHITE); b.setStone(4, 3, WHITE);
+  eq(b.groupAt(4, 4).liberties.size, 1);
+  const res = b.placeStone(4, 5, WHITE);
+  assert(res.ok && res.captured.length === 1 && b.grid[4][4] === EMPTY);
+});
+
+test('2. Cracked intersection is not a liberty', () => {
+  const b = new GoBoard();
+  b.grid[4][5] = CRACKED;
+  b.setStone(4, 4, BLACK); b.setStone(3, 4, WHITE); b.setStone(5, 4, WHITE);
+  eq(b.groupAt(4, 4).liberties.size, 1);
+});
+
+test('3. Simple Ko blocks opponent only & Ko Breaker bypasses', () => {
+  const b = new GoBoard();
+  b.setStone(4, 3, WHITE); b.setStone(3, 4, WHITE); b.setStone(5, 4, WHITE);
+  b.setStone(4, 4, BLACK); b.setStone(3, 5, BLACK); b.setStone(5, 5, BLACK); b.setStone(4, 6, BLACK);
+  const res = b.placeStone(4, 5, WHITE);
+  assert(res.ok && res.koTriggered);
+  eq(b.canPlace(4, 4, BLACK).reason, 'ko');
+  assert(b.canPlace(4, 4, WHITE).ok, 'Capturing side can freely connect own Ko');
+  assert(b.canPlace(4, 4, BLACK, { allowKo: true }).ok, 'Ko Breaker allows retake');
+});
+
+test('4. True Eye vs False Eye & Two-Eye Eruption', () => {
+  const b = new GoBoard();
+  const ring = [[1,1],[1,2],[1,3],[1,4],[1,5],[2,1],[2,3],[2,5],[3,1],[3,2],[3,3],[3,4],[3,5]];
+  for (const [r,c] of ring) b.setStone(r, c, BLACK);
+  assert(b.isLivingTwoEye(b.groupAt(1, 1)), '2 true eyes');
+  eq(evaluateTwoEyeEruptions(b, true).damage, 3);
+  b.setStone(1, 1, WHITE); b.setStone(3, 1, WHITE);
+  assert(!b.isLivingTwoEye(b.groupAt(1, 2)), 'False eye breaks 2-eye life');
+});
+
+test('5. Universal Boss Crown Core Immunity (Bomb + Chain Lightning + Card Move)', () => {
+  const enc = getEncounterById('a3_boss');
+  const b = buildBoardFromEncounter(enc);
+  assert(!b.canCardRemoveOrMove(1, 3), 'Crown Core at (1,3) must be immune');
+  // Surround (2,3) orthogonally with Crown Core (1,3) and 3 non-Crown guards (2,2), (2,4), (3,3)
+  b.setStone(2, 2, BLACK, { archetype: 'boss_guard' });
+  b.setStone(3, 3, BLACK, { archetype: 'boss_guard' });
+  const res = b.placeStone(2, 3, WHITE, { bomb: true }, { allowSuicide: true });
+  assert(res.ok && res.bombBlasted.length === 3, 'All 3 orthogonal non-Crown Black neighbors blasted');
+  assert(!res.bombBlasted.some(([r, c]) => r === 1 && c === 3), 'Crown Core (1,3) must not be in bombBlasted');
+  eq(b.grid[1][3], BLACK, 'Crown Core survives direct orthogonal Bomb blast');
+  eq(b.grid[2][2], EMPTY, 'Orthogonal non-Crown guard (2,2) blasted');
+  eq(b.grid[2][4], EMPTY, 'Orthogonal non-Crown guard (2,4) blasted');
+  eq(b.grid[3][3], EMPTY, 'Orthogonal non-Crown guard (3,3) blasted');
+
+  // Chain Lightning must spare a 1-liberty Crown Core group while shattering a 1-liberty non-Crown group
+  const b2 = new GoBoard();
+  b2.setStone(0, 0, BLACK, { archetype: 'crown_core', crown: true });
+  b2.setStone(0, 1, WHITE); // Crown Core at (0,0) has exactly 1 liberty at (1,0)
+  b2.setStone(8, 8, BLACK, { archetype: 'crawler', crown: false });
+  b2.setStone(8, 7, WHITE); // Non-Crown group at (8,8) has exactly 1 liberty at (7,8)
+  b2.setStone(4, 4, BLACK, { archetype: 'crawler', crown: false }); // 4 liberties (not in Atari)
+  eq(b2.groupAt(0, 0).liberties.size, 1, 'Crown Core in Atari');
+  eq(b2.groupAt(8, 8).liberties.size, 1, 'Non-Crown group in Atari');
+  assert(!b2.canCardRemoveOrMove(0, 0), 'Crown Core immune to card remove/move');
+  assert(b2.canCardRemoveOrMove(8, 8), 'Non-Crown stone valid for card remove/move');
+  const targets = b2.chainLightningTargets();
+  eq(targets.length, 1, 'Only non-Crown Atari group targeted by Chain Lightning');
+  assert(targets[0].stones.has('8,8') && !targets[0].hasCrown);
+  const shattered = b2.applyChainLightning();
+  eq(shattered.length, 1);
+  assert(shattered[0].r === 8 && shattered[0].c === 8);
+  eq(b2.grid[8][8], EMPTY, '1-liberty non-Crown group shattered by Chain Lightning');
+  eq(b2.grid[0][0], BLACK, '1-liberty Crown Core spared by Chain Lightning');
+  eq(b2.grid[4][4], BLACK, 'Non-Atari group untouched by Chain Lightning');
+});
+
+test('6. Void Sparks block Black only (never choke White)', () => {
+  const b = new GoBoard();
+  b.setStone(4, 4, WHITE);
+  b.setStone(3, 4, BLACK); b.setStone(5, 4, BLACK); b.setStone(4, 3, BLACK);
+  b.voidSparks.add('4,5');
+  eq(b.groupAt(4, 4).liberties.size, 1, 'White retains liberty through Void Spark');
+  assert(!b.canPlace(4, 5, BLACK).ok, 'Black cannot play on Void Spark');
+  assert(b.canPlace(4, 5, WHITE).ok, 'White can play on and consume Void Spark');
+});
+
+test('7. Content counts exact (26 cards, 8 bowls, 16 charms, 14 encounters, 3 mystery events & Master Slate)', () => {
+  eq(Object.keys(CARDS).length, 26);
+  eq(Object.keys(BOWLS).length, 8);
+  eq(Object.keys(CHARMS).length, 16);
+  eq(ENCOUNTERS.length, 14);
+  eq(MYSTERY_EVENTS.length, 3);
+  assert(MYSTERY_EVENTS.every(ev => ev.id && ev.title && ev.text), 'All 3 Mystery Events populated');
+  eq(BOWLS.masters_slate.forceMaster, true, "Master's Slate Bowl must lock Master Mode");
+  eq(Object.values(BOWLS).filter(b => b.forceMaster).length, 1, 'Only Master Slate locks Master Mode');
+});
+
+test('8. Canonical 12-floor planar DAG has 0 edge crossings across 20 seeds', () => {
+  for (let s = 1; s <= 20; s++) {
+    const floors = generateDungeonMap(s * 97);
+    eq(floors.length, 12);
+    eq(floors[3].length, 1); eq(floors[3][0].type, 'boss');
+    eq(floors[7].length, 1); eq(floors[7][0].type, 'boss');
+    eq(floors[11].length, 1); eq(floors[11][0].type, 'boss');
+    for (let f = 0; f < 11; f++) {
+      const pairs = [];
+      for (const n of floors[f]) {
+        assert(n.next.length >= 1, `out-degree >= 1 at ${n.id}`);
+        for (const tid of n.next) {
+          const t = floors[f + 1].find(x => x.id === tid);
+          pairs.push([n.lane, t.lane]);
+        }
+      }
+      for (let i = 0; i < pairs.length; i++) {
+        for (let j = i + 1; j < pairs.length; j++) {
+          const [a1, b1] = pairs[i], [a2, b2] = pairs[j];
+          assert(!((a1 < a2 && b1 > b2) || (a1 > a2 && b1 < b2)), `Crossing edge at seed ${s} floor ${f+1}`);
+        }
+      }
+    }
+  }
+});
+
+test('9. Complete 4-Lesson Onboarding Tutorial executes 100% cleanly on live engine', () => {
+  const tut = new TutorialController();
+  // 1A: F5
+  let r = tut.tryPlace(...parseCoord('F5')); assert(r.ok && r.advance); tut.advanceStep();
+  // 1B: F5
+  r = tut.tryPlace(...parseCoord('F5')); assert(r.ok && r.advance); tut.advanceStep();
+  // 2A: C5 (Sente Denial + auto Enemy Phase -> I8-I7 in Atari!)
+  r = tut.tryPlace(...parseCoord('C5')); assert(r.ok && r.advance); eq(tut.combat.hearts, 5); tut.advanceStep();
+  // 2B: I9 (Capture x2!)
+  r = tut.tryPlace(...parseCoord('I9')); assert(r.ok && r.advance); tut.advanceStep();
+  // 3A: Soft-block board tap before Chain Lightning!
+  let nudge = tut.tryPlace(...parseCoord('E7')); assert(nudge.nudged && !nudge.ok);
+  const cl = tut.combat.hand.find(c => c.cardId === 'chain_lightning');
+  r = tut.tryPlayCard(cl.uid); assert(r.ok && r.advance); tut.advanceStep();
+  // 3B: E7 -> double-wipe all 4 Black stones!
+  r = tut.tryPlace(...parseCoord('E7')); assert(r.ok && r.advance);
+  eq(tut.combat.board.getGroups(BLACK).length, 0, 'Lesson 3B clears all 4 Black stones');
+  tut.advanceStep();
+  // 4A: Soft-block board tap before Bomb Stone!
+  nudge = tut.tryPlace(...parseCoord('F6')); assert(nudge.nudged && !nudge.ok);
+  const bs = tut.combat.hand.find(c => c.cardId === 'bomb_stone');
+  r = tut.tryPlayCard(bs.uid); assert(r.ok && r.advance); tut.advanceStep();
+  // 4B: F6 Bomb Throw-In breaks both Eyes (2 -> 0)!
+  r = tut.tryPlace(...parseCoord('F6')); assert(r.ok && r.advance && r.isFinal);
+  const totalEyes = tut.combat.board.getGroups(BLACK).reduce((s, g) => s + tut.combat.board.trueEyesOfGroup(g).length, 0);
+  eq(totalEyes, 0, 'Both Eyes broken after F6 Bomb Throw-In');
+  assert(tut.advanceStep() === true && tut.completed);
+});
+
+test('10. Pass 5 38-deg Adaptive Pinhole Math (D_MULT=1.78), Oblate 3D Stones, iPad Stage Pegging, 25 Configs & 81/81 Roundtrip', () => {
+  eq(PINHOLE_D_MULT, 1.78, 'PINHOLE_D_MULT locked to 1.78');
+  eq(MAX_THETA_DEG, 38.0, 'MAX_THETA_DEG locked to 38°');
+  const s0 = getStone3DParams(0, 20);
+  const s38 = getStone3DParams((38 * Math.PI) / 180, 20);
+  assert(Math.abs(s0.aspectY - 1.0) < 1e-6 && s0.centerLift === 0, 'Oblate stone at 0° has aspectY=1, centerLift=0');
+  const expectedAspect38 = Math.sqrt(Math.cos(38 * Math.PI / 180) ** 2 + (0.44 * Math.sin(38 * Math.PI / 180)) ** 2);
+  assert(Math.abs(s38.aspectY - expectedAspect38) < 1e-5, 'Oblate stone at 38° matches exact analytic H=0.44 aspectY');
+  assert(Math.abs(s38.centerLift - 0.44 * 20 * Math.sin(38 * Math.PI / 180)) < 1e-5, 'Oblate stone centerLift matches H*r*sin(theta)');
+
+  // 25 configs: 9.7", 10.2", 10.9" Air, 11" Pro, 13" Pro, Mini, Portrait (Normal/Boss/Tut) & Desktop 1440x900 pegged!
+  const viewports = [
+    // [w, h, safeT, safeB, hasBossBanner, tutorialActive]
+    [1024, 768, 0, 0, false, false],
+    [1024, 768, 24, 20, false, false],
+    [1080, 810, 0, 0, false, false],
+    [1080, 810, 24, 20, false, false],
+    [1080, 810, 24, 20, true, false],
+    [1180, 820, 0, 0, false, false],
+    [1180, 820, 24, 20, false, false],
+    [1180, 820, 24, 20, true, false],
+    [1194, 834, 0, 0, false, false],
+    [1194, 834, 24, 20, false, false],
+    [1194, 834, 24, 20, true, false],
+    [1366, 1024, 0, 0, false, false],
+    [1366, 1024, 24, 20, false, false],
+    [1366, 1024, 24, 20, true, false],
+    [1133, 744, 0, 0, false, false],
+    [1133, 744, 24, 20, false, false],
+    [1133, 744, 24, 20, true, false],
+    [810, 1080, 24, 20, false, false],
+    [834, 1194, 24, 20, false, false],
+    [834, 1194, 24, 20, true, false],
+    [834, 1194, 24, 20, false, true],
+    [1024, 1366, 24, 20, false, false],
+    [768, 1024, 24, 20, false, false],
+    [744, 1133, 24, 20, false, false],
+    [1440, 900, 0, 0, false, false],
+  ];
+  eq(viewports.length, 25, 'Exactly 25 viewport configurations verified');
+
+  for (const [w, h, st, sb, hasBossBanner, tutorialActive] of viewports) {
+    const geom = computeBoardGeometry(w, h, { safeT: st, safeB: sb, safeL: 0, safeR: 0, hasBossBanner, tutorialActive });
+    assert(geom.thetaDeg >= 0 && geom.thetaDeg <= MAX_THETA_DEG + 1e-6, `theta in [0, 38°] on ${w}x${h}`);
+    const isPortrait = (h - st - sb) > w;
+    const floatingTopHud = !isPortrait && !tutorialActive;
+    if (floatingTopHud) {
+      // Playable-grid-strict clearance: Row 9 stone top >= 10pt below Boss Crest, deeper bottom-bezel tuck
+      // AND actual idle fanned card + protruding .card-cost orb tops strictly >= 4.0pt below row1BotY!
+      const row9TopY = geom.projectBoard(0, -4.455 / 9.6).y;
+      const row1BotY = geom.projectBoard(0, 4.455 / 9.6).y;
+      const slabTopY = geom.projectBoard(0, -0.5).y;
+      assert(row9TopY >= geom.playTop + 9.5, `Row 9 top clearance >= 10pt on ${w}x${h} (boss=${hasBossBanner}), got ${(row9TopY - geom.playTop).toFixed(2)}`);
+      assert(slabTopY >= st + 3.5, `Slab top >= 4pt below safeT on ${w}x${h}`);
+      const trayH = geom.compactCards ? 200 : 220;
+      const trayBot = geom.playBot + trayH;
+      const stageW = geom.stage?.stageW ?? geom.usableW;
+      const trayLeft = (geom.stage?.stageL ?? 0) + (stageW <= 1040 ? 172 : 186) + 8;
+      const trayRight = (geom.stage?.stageL ?? 0) + stageW - (stageW <= 1040 ? 138 : 148) - 8;
+      const railLeftMaxX = (geom.stage?.stageL ?? 0) + 6 + (stageW <= 1040 ? 172 : 186);
+      const railRightMinX = (geom.stage?.stageL ?? 0) + stageW - 6 - (stageW <= 1040 ? 138 : 148);
+      for (let n = 1; n <= 7; n++) {
+        const fan = computeCardFanLayout({ n, compact: geom.compactCards, isPortrait: false, stageW, usableW: geom.usableW });
+        if (n === 7) assert(!fan.needsScroll, `7-card hand must not require scroll on ${w}x${h}`);
+        const rowW = n * fan.cardW + Math.max(0, n - 1) * fan.overlap;
+        const rowStartX = trayLeft + (trayRight - trayLeft - rowW) * 0.5;
+        const orbR = fan.orbSize * 0.5;
+        const orbDx = -(fan.cardW * 0.5 - orbR + fan.costProtrude);
+        const orbDy = -(fan.cardH - orbR + fan.costProtrude);
+        for (let idx = 0; idx < n; idx++) {
+          const mid = (n - 1) * 0.5;
+          const norm = fan.useFan && mid > 0 ? (idx - mid) / mid : 0;
+          const rotRad = (fan.useFan ? norm * fan.maxRotDeg : 0) * Math.PI / 180;
+          const fanY = fan.useFan ? (fan.baseFanY + fan.fanDropY * norm * norm) : fan.baseFanY;
+          const pivotY = trayBot + fanY;
+          const cCos = Math.cos(rotRad);
+          const cSin = Math.sin(rotRad);
+          const absSin = Math.abs(cSin);
+          const cardTop = pivotY - (fan.cardH * cCos + (fan.cardW * 0.5) * absSin);
+          const orbCenterY = pivotY + orbDx * cSin + orbDy * cCos;
+          const orbHalfBox = orbR * (cCos + absSin);
+          const costOrbTop = orbCenterY - orbHalfBox;
+          const actualMinTop = Math.min(cardTop, costOrbTop);
+          assert(actualMinTop - row1BotY >= 4.0, `Idle card/orb top must be >= 4.0pt below row1BotY on ${w}x${h} (n=${n}, idx=${idx}, boss=${hasBossBanner}), got ${(actualMinTop - row1BotY).toFixed(2)}`);
+          if (!fan.needsScroll) {
+            const pivotX = rowStartX + idx * (fan.cardW + fan.overlap) + fan.cardW * 0.5;
+            const cardHalfW = (fan.cardW * 0.5) * cCos + fan.cardH * absSin;
+            const cardLeft = pivotX - cardHalfW;
+            const cardRight = pivotX + cardHalfW;
+            const orbCenterX = pivotX + orbDx * cCos - orbDy * cSin;
+            const orbLeft = orbCenterX - orbHalfBox;
+            assert(Math.min(cardLeft, orbLeft) >= railLeftMaxX + 0.5, `Card/orb overlaps left rail on ${w}x${h} (n=${n}, idx=${idx}): ${Math.min(cardLeft, orbLeft).toFixed(1)} < ${railLeftMaxX}`);
+            assert(cardRight <= railRightMinX - 0.5, `Card overlaps right END TURN rail on ${w}x${h} (n=${n}, idx=${idx}): ${cardRight.toFixed(1)} > ${railRightMinX}`);
+          }
+        }
+      }
+    } else {
+      // Portrait & Tutorial: full slab + skirt strictly clear above actual #portrait-strip top (60px + 16px orb lift = 76px)!
+      const trayH = geom.compactCards ? 200 : 220;
+      const expectedPlayBot = h - sb - trayH - (isPortrait ? 76 : 0);
+      eq(geom.playBot, expectedPlayBot, `playBot matches actual bottom HUD edge on ${w}x${h} (portrait=${isPortrait})`);
+      const topY = geom.projectBoard(0, -0.5).y;
+      const botY = geom.projectBoard(0, 0.5).y + geom.slabSkirtPx;
+      assert(topY >= geom.playTop + 7.5, `Top full-slab clearance on ${w}x${h} (tut=${tutorialActive}, boss=${hasBossBanner})`);
+      assert(botY <= expectedPlayBot - 7.5, `Bottom full-slab+skirt clearance on ${w}x${h} (tut=${tutorialActive}, boss=${hasBossBanner})`);
+    }
+    if (geom.boardSize > 423) {
+      const w9 = geom.projectBoard(0.5 / 9.6, -4 / 9.6).x - geom.projectBoard(-0.5 / 9.6, -4 / 9.6).x;
+      const h9 = geom.projectBoard(0, -3.5 / 9.6).y - geom.projectBoard(0, -4.5 / 9.6).y;
+      assert(Math.min(w9, h9) >= MIN_ROW9_HIT_PT - 0.05, `Row 9 >= 44.1pt on ${w}x${h} (boss=${hasBossBanner}), got ${w9.toFixed(2)}x${h9.toFixed(2)}`);
+    }
+    for (let r = 0; r < 9; r++) {
+      for (let c = 0; c < 9; c++) {
+        const p = geom.projectIntersection(r, c);
+        const back = geom.screenToIntersection(p.x, p.y);
+        assert(back && back[0] === r && back[1] === c, `Roundtrip failed at (${r},${c}) on ${w}x${h}`);
+      }
+    }
+  }
+  const ipad10 = computeBoardGeometry(1080, 810, { safeT: 0, safeB: 0, safeL: 0, safeR: 0 });
+  assert(!ipad10.stage.pegged && ipad10.thetaDeg >= 35.0, `10.2" iPad full-bleed >= 35° tilt, got ${ipad10.thetaDeg.toFixed(2)}`);
+  const pro11 = computeBoardGeometry(1194, 834, { safeT: 0, safeB: 0, safeL: 0, safeR: 0 });
+  assert(!pro11.stage.pegged && pro11.thetaDeg >= 37.99, `iPad Pro 11" hits full 38° tilt, got ${pro11.thetaDeg.toFixed(2)}`);
+  const mini = computeBoardGeometry(1133, 744, { safeT: 0, safeB: 0, safeL: 0, safeR: 0 });
+  assert(!mini.stage.pegged && mini.compactCards, 'iPad Mini 1133x744 runs full-bleed with compactCards=true');
+  const desk = computeBoardGeometry(1440, 900, { safeT: 0, safeB: 0, safeL: 0, safeR: 0 });
+  assert(desk.stage.pegged && desk.stage.stageL > 0 && desk.thetaDeg >= 37.99, 'Desktop 1440x900 pegs to 1.44:1 and hits 38° tilt');
+
+  // Height-constrained Portrait Tutorial regression guard (availH binds: slab + skirt must stay strictly above #portrait-strip top!)
+  for (const [pw, ph] of [[768, 1024], [810, 1080]]) {
+    const pg = computeBoardGeometry(pw, ph, { safeT: 24, safeB: 20, safeL: 0, safeR: 0, tutorialActive: true });
+    const pTrayH = pg.compactCards ? 200 : 220;
+    const stripTop = ph - 20 - pTrayH - 76;
+    eq(pg.playBot, stripTop, `Portrait Tutorial ${pw}x${ph} playBot must equal #portrait-strip top (${stripTop})`);
+    const pBotY = pg.projectBoard(0, 0.5).y + pg.slabSkirtPx;
+    assert(pBotY <= stripTop - 7.5, `Portrait Tutorial ${pw}x${ph} pedestal (${pBotY.toFixed(1)}) must stay >= 7.5pt above #portrait-strip top (${stripTop})`);
+  }
+
+  // Verify Ancient Tsumego Slab Straight-Three Corner Kill math on GoBoard!
+  const tb = new GoBoard();
+  for (const [r, c] of [[1, 0], [1, 1], [1, 2], [1, 3], [0, 3]]) tb.setStone(r, c, BLACK);
+  for (const [r, c] of [[2, 0], [2, 1], [2, 2], [2, 3], [1, 4], [0, 4]]) tb.setStone(r, c, WHITE);
+  // If White plays wrong corner A9 (0,0), Black captures A9 on B9 (0,1) and forms TWO TRUE EYES at A9 (0,0) & C9 (0,2)!
+  const wrongB = tb.clone();
+  assert(wrongB.placeStone(0, 0, WHITE).ok);
+  const blkLive = wrongB.placeStone(0, 1, BLACK);
+  assert(blkLive.ok && blkLive.captured.length === 1, 'Black captures wrong White A9 stone by playing B9');
+  eq(wrongB.trueEyesOfGroup(wrongB.groupAt(0, 1)).length, 2, 'Black achieves Two True Eyes if White plays wrong A9');
+  // If White plays vital point B9 (0,1), Black cannot form Two Eyes!
+  const rightB = tb.clone();
+  assert(rightB.placeStone(0, 1, WHITE).ok);
+  eq(rightB.trueEyesOfGroup(rightB.groupAt(1, 0)).length, 0, 'White vital point B9 leaves Black with 0 True Eyes');
+});
+
+test('11. Combat State & Time-Stone Undo + Hover Preview', () => {
+  const run = createNewRun('kaya', 101);
+  run.charms.push('time_stone');
+  const combat = new CombatState(getEncounterById('a1_c1'), run);
+  const prev = combat.previewPlacement(2, 4);
+  assert(prev.legal);
+  const res = combat.playFreeStone(2, 4);
+  assert(res.ok && combat.freeStones === 0);
+  assert(combat.canUndo());
+  assert(combat.performUndo());
+  eq(combat.freeStones, 1);
+  eq(combat.board.grid[2][4], EMPTY);
+});
+
+test('12. Suicide Rejection & Snapback Legality', () => {
+  // Suicide rejection on 0-liberty interior point
+  const b = new GoBoard();
+  for (const [r, c] of [[3, 4], [5, 4], [4, 3], [4, 5]]) b.setStone(r, c, BLACK);
+  const chk = b.canPlace(4, 4, WHITE);
+  assert(!chk.ok && chk.reason === 'suicide', 'Pure suicide rejected');
+  const rej = b.placeStone(4, 4, WHITE);
+  assert(!rej.ok && rej.reason === 'suicide' && b.grid[4][4] === EMPTY);
+  const su = b.placeStone(4, 4, WHITE, null, { allowSuicide: true });
+  assert(su.ok && su.selfRemoved.length === 1 && b.grid[4][4] === EMPTY);
+
+  // Classic Snapback: Black captures 1 White bait stone, leaving 5 Black stones in Atari;
+  // White immediately recaptures on (0,1) with 0 empty neighbors (legal: neither suicide nor Ko)
+  const sb = new GoBoard();
+  for (const [r, c] of [[1, 0], [1, 1], [1, 2], [0, 2]]) sb.setStone(r, c, BLACK);
+  for (const [r, c] of [[2, 0], [2, 1], [2, 2], [1, 3], [0, 3]]) sb.setStone(r, c, WHITE);
+  sb.setStone(0, 1, WHITE); // 1-liberty White bait stone
+  const capBait = sb.placeStone(0, 0, BLACK);
+  assert(capBait.ok && capBait.captured.length === 1 && !capBait.koTriggered, 'Black captures bait without Ko');
+  eq(sb.groupAt(0, 0).stones.size, 5);
+  eq(sb.groupAt(0, 0).liberties.size, 1);
+  const snapCheck = sb.canPlace(0, 1, WHITE);
+  assert(snapCheck.ok && snapCheck.reason === 'ok', 'Snapback recapture is legal');
+  const snapRes = sb.placeStone(0, 1, WHITE);
+  assert(snapRes.ok && snapRes.captured.length === 5 && !snapRes.koTriggered, 'Snapback captures all 5 Black stones');
+  eq(sb.grid[0][0], EMPTY);
+  eq(sb.grid[0][1], WHITE);
+});
+
+test('13. Cracked-Diagonal True Eyes (Corner, Edge & Interior)', () => {
+  // Corner True Eye at (0,0) with Cracked diagonal (1,1)
+  const bc = new GoBoard();
+  for (const [r, c] of [[0, 1], [0, 2], [1, 2], [2, 2], [2, 1], [2, 0], [1, 0]]) bc.setStone(r, c, BLACK);
+  let gc = bc.groupAt(0, 1);
+  assert(!bc.isTrueEye(0, 0, gc.stones), 'Corner eye false while (1,1) diagonal is empty');
+  bc.grid[1][1] = CRACKED;
+  gc = bc.groupAt(0, 1);
+  assert(bc.isTrueEye(0, 0, gc.stones), 'Corner eye true with Cracked diagonal (1,1)');
+
+  // Edge True Eye at (0,5) with 1 friendly + 1 Cracked diagonal
+  const be = new GoBoard();
+  for (const [r, c] of [[0, 4], [1, 4], [2, 4], [2, 5], [2, 6], [2, 7], [1, 7], [0, 7], [0, 6], [1, 5]]) {
+    be.setStone(r, c, BLACK);
+  }
+  let ge = be.groupAt(0, 4);
+  eq(ge.stones.size, 10, 'Edge eye surrounding ring is a single connected group');
+  assert(!be.isTrueEye(0, 5, ge.stones), 'Edge eye false with 1 empty diagonal');
+  be.grid[1][6] = CRACKED;
+  ge = be.groupAt(0, 4);
+  assert(be.isTrueEye(0, 5, ge.stones), 'Edge eye true with Cracked diagonal (1,6)');
+
+  // Interior True Eye at (5,5) with 2 friendly + 1 Cracked diagonal (3/4 threshold)
+  const bi = new GoBoard();
+  for (const [r, c] of [[4, 4], [4, 5], [4, 6], [5, 4], [5, 6], [5, 7], [6, 7], [7, 7], [7, 6], [7, 5], [6, 5]]) {
+    bi.setStone(r, c, BLACK);
+  }
+  let gi = bi.groupAt(4, 5);
+  eq(gi.stones.size, 11, 'Interior eye surrounding ring is a single connected group');
+  assert(!bi.isTrueEye(5, 5, gi.stones), 'Interior eye false with only 2/4 diagonals');
+  bi.grid[6][4] = CRACKED;
+  gi = bi.groupAt(4, 5);
+  assert(bi.isTrueEye(5, 5, gi.stones), 'Interior eye true with 2 friendly + 1 Cracked diagonal');
+  bi.voidSparks.add('5,5');
+  assert(!bi.isTrueEye(5, 5, gi.stones), 'Void Spark on eye intersection invalidates True Eye');
+});
+
+test('14. Void Spark Decay & Ko Re-validation (clearVoidSparks & tickStatuses)', () => {
+  // Build a Black Ko sustained by a Void Spark at (4,3)
+  const setupSparkKo = () => {
+    const b = new GoBoard();
+    b.voidSparks.add('4,3');
+    b.setStone(3, 4, WHITE); b.setStone(5, 4, WHITE);
+    b.setStone(4, 4, BLACK); b.setStone(3, 5, BLACK); b.setStone(5, 5, BLACK); b.setStone(4, 6, BLACK);
+    const res = b.placeStone(4, 5, WHITE);
+    assert(res.ok && res.koTriggered, 'Spark-backed Ko created');
+    eq(b.koColor, BLACK);
+    eq(b.canPlace(4, 4, BLACK).reason, 'ko');
+    return b;
+  };
+
+  // Selective clearVoidSparks preserves Ko when unrelated spark removed, clears Ko when backing spark removed
+  const b1 = setupSparkKo();
+  b1.voidSparks.add('0,0');
+  assert(b1.clearVoidSparks(['0,0']), 'Unrelated spark removed');
+  assert(b1.koPoint !== null && b1.canPlace(4, 4, BLACK).reason === 'ko', 'Ko stays valid after unrelated spark clear');
+  assert(b1.clearVoidSparks(['4,3']), 'Backing spark removed');
+  assert(b1.koPoint === null && b1.canPlace(4, 4, BLACK).ok, 'Ko invalidated when backing Void Spark clears');
+
+  // tickStatuses decays all Void Sparks, re-validates Ko (even when clearKoFor=WHITE), decays stun & sweeps expired anchor
+  const b2 = setupSparkKo();
+  b2.setStone(0, 0, WHITE, { anchorTurns: 1 });
+  b2.setStone(0, 1, BLACK, { stunnedTurns: 1 });
+  b2.setStone(1, 0, BLACK);
+  const swept = b2.tickStatuses(WHITE);
+  eq(b2.voidSparks.size, 0, 'tickStatuses clears all Void Sparks');
+  assert(b2.koPoint === null, 'tickStatuses re-validates and clears spark-dependent Ko');
+  eq(swept.white.length, 1, 'Expired 0-liberty Anchor stone swept by tickStatuses');
+  eq(b2.grid[0][0], EMPTY);
+  eq(b2.getMeta(0, 1).stunnedTurns, 0, 'Stun timer decremented by tickStatuses');
+});
+
+test('15. Enemy Intents, Linked vs Independent Sente Denial, Archetypes & Blocked Skip Reasons', () => {
+  // 15a. Linked split Sente Denial: Void Splitter (even turn)
+  const bSplit = new GoBoard();
+  bSplit.setStone(4, 4, BLACK, { archetype: 'splitter' });
+  const splitIntents = planEnemyIntents(bSplit, 2);
+  eq(splitIntents.length, 2, 'Splitter plans primary + linked split intent on even turn');
+  const splitPrimary = splitIntents.find(it => it.kind !== 'split');
+  const splitJump = splitIntents.find(it => it.kind === 'split');
+  assert(splitPrimary && splitJump && splitPrimary.groupId === splitJump.groupId);
+  const sdSplit = applySenteDenial(splitIntents, splitPrimary.row, splitPrimary.col);
+  assert(sdSplit.denied && sdSplit.deniedCount === 2, 'Denying Splitter primary cancels linked split intent');
+  assert(splitJump.denied, 'Linked split intent denied');
+
+  // 15b. Linked split Sente Denial: Crystal Weaver Boss (even turn Keima splits)
+  const bCW = buildBoardFromEncounter(getEncounterById('a2_boss'));
+  const cwIntents = planEnemyIntents(bCW, 2, 'crystal_weaver');
+  const cwCrown = bCW.groupAt(4, 4);
+  const cwCrownIntents = cwIntents.filter(it => it.groupId === cwCrown.groupId);
+  eq(cwCrownIntents.length, 3, 'Crystal Weaver Crown plans 1 primary + 2 Keima split intents on even turn');
+  const cwPrimary = cwCrownIntents.find(it => it.kind !== 'split');
+  const sdCW = applySenteDenial(cwIntents, cwPrimary.row, cwPrimary.col);
+  eq(sdCW.deniedCount, 3, 'Denying Crystal Weaver primary cancels all 3 linked Crown intents');
+
+  // 15c. Independent guard Sente Denial: Mossy Serpent & Twin-Eye Sovereign
+  const bMS = buildBoardFromEncounter(getEncounterById('a1_boss'));
+  const msIntents = planEnemyIntents(bMS, 1, 'mossy_serpent');
+  const msCrown = bMS.groupAt(2, 4);
+  const msCrownIntents = msIntents.filter(it => it.groupId === msCrown.groupId);
+  const msPrimary = msCrownIntents.find(it => it.kind !== 'guard');
+  const msGuard = msCrownIntents.find(it => it.kind === 'guard');
+  assert(msPrimary && msGuard, 'Mossy Serpent plans primary + independent guard intent');
+  const sdMS = applySenteDenial(msIntents, msPrimary.row, msPrimary.col);
+  eq(sdMS.deniedCount, 1, 'Denying Mossy Serpent primary does NOT cancel guard intent');
+  assert(msPrimary.denied && !msGuard.denied, 'Mossy Serpent guard remains active');
+
+  const bTE = buildBoardFromEncounter(getEncounterById('a3_boss'));
+  const teIntents = planEnemyIntents(bTE, 1, 'twin_eye_sovereign');
+  const teCrown = bTE.groupAt(1, 3);
+  const teCrownIntents = teIntents.filter(it => it.groupId === teCrown.groupId);
+  const tePrimary = teCrownIntents.find(it => it.kind !== 'guard');
+  const teGuard = teCrownIntents.find(it => it.kind === 'guard');
+  assert(tePrimary && teGuard, 'Twin-Eye Sovereign plans primary + independent guard intent');
+  const sdTE = applySenteDenial(teIntents, tePrimary.row, tePrimary.col);
+  eq(sdTE.deniedCount, 1, 'Denying Twin-Eye Sovereign primary does NOT cancel guard intent');
+  assert(tePrimary.denied && !teGuard.denied, 'Twin-Eye Sovereign guard remains active');
+
+  // 15d. Enemy archetypes: Golem skips even turns (>1 lib), Eye-Weaver forms eye, Hunter threatens Atari
+  const bGolem = new GoBoard();
+  bGolem.setStone(4, 4, BLACK, { archetype: 'golem' });
+  eq(planEnemyIntents(bGolem, 2).length, 0, 'Golem skips even turn when >1 liberty');
+  eq(planEnemyIntents(bGolem, 1).length, 1, 'Golem acts on odd turn');
+
+  const bEW = new GoBoard();
+  for (const [r, c] of [[0, 1], [1, 1]]) bEW.setStone(r, c, BLACK, { archetype: 'eye_weaver' });
+  const ewIntents = planEnemyIntents(bEW, 1);
+  eq(ewIntents.length, 1);
+  assert(ewIntents[0].kind === 'eye' && ewIntents[0].row === 1 && ewIntents[0].col === 0, 'Eye-Weaver closes corner eye');
+
+  const bHunt = new GoBoard();
+  bHunt.setStone(4, 4, BLACK, { archetype: 'hunter' });
+  bHunt.setStone(4, 6, WHITE); bHunt.setStone(3, 6, BLACK); bHunt.setStone(5, 6, BLACK);
+  const huntIntents = planEnemyIntents(bHunt, 1);
+  const hIt = huntIntents.find(it => it.archetype === 'hunter');
+  assert(hIt && hIt.kind === 'capture' && hIt.row === 4 && hIt.col === 5, 'Hunter puts White into Atari');
+
+  // 15e. resolveEnemyIntents: canonical skip reasons ('denied', 'occupied', 'ko') & capture damage
+  const bRes = new GoBoard();
+  bRes.setStone(4, 4, BLACK, { archetype: 'crawler' });
+  const resIntents = planEnemyIntents(bRes, 1);
+  eq(resIntents.length, 1);
+  const target = resIntents[0];
+  // Block target mid-turn with a White stone WITHOUT calling applySenteDenial -> canonical 'occupied'
+  bRes.setStone(target.row, target.col, WHITE);
+  const outOcc = resolveEnemyIntents(bRes, resIntents);
+  eq(outOcc.executed.length, 0);
+  eq(outOcc.skipped.length, 1);
+  eq(outOcc.skipped[0].reason, 'occupied', 'Mid-turn blocked intent preserves canonical canPlace reason');
+
+  // Denied skip reason
+  const bDen = new GoBoard();
+  bDen.setStone(4, 4, BLACK, { archetype: 'crawler' });
+  const denIntents = planEnemyIntents(bDen, 1);
+  applySenteDenial(denIntents, denIntents[0].row, denIntents[0].col);
+  const outDen = resolveEnemyIntents(bDen, denIntents);
+  eq(outDen.skipped[0].reason, 'denied');
+
+  // Ko skip reason
+  const bKo = new GoBoard();
+  bKo.setStone(4, 3, WHITE); bKo.setStone(3, 4, WHITE); bKo.setStone(5, 4, WHITE);
+  bKo.setStone(4, 4, BLACK); bKo.setStone(3, 5, BLACK); bKo.setStone(5, 5, BLACK); bKo.setStone(4, 6, BLACK);
+  const koMove = bKo.placeStone(4, 5, WHITE);
+  assert(koMove.ok && koMove.koTriggered);
+  const fakeKoIntent = [{
+    groupId: 0, row: 4, col: 4, kind: 'capture',
+    sourceStone: [3, 5], sourceStones: [[3, 5]], archetype: 'crawler', denied: false,
+  }];
+  const outKo = resolveEnemyIntents(bKo, fakeKoIntent);
+  eq(outKo.executed.length, 0);
+  eq(outKo.skipped[0].reason, 'ko', 'Ko-blocked enemy intent preserves canonical ko reason');
+
+  // Normal execution capturing a plain White stone deals 1 heart damage
+  const bCap = new GoBoard();
+  bCap.setStone(0, 0, WHITE);
+  bCap.setStone(0, 1, BLACK, { archetype: 'crawler' });
+  bCap.setStone(1, 1, BLACK, { archetype: 'crawler' });
+  const capIntents = planEnemyIntents(bCap, 1);
+  assert(capIntents.length === 1 && capIntents[0].kind === 'capture' && capIntents[0].row === 1 && capIntents[0].col === 0);
+  const outCap = resolveEnemyIntents(bCap, capIntents);
+  eq(outCap.executed.length, 1);
+  eq(outCap.whiteCapturedDamage, 1, 'Capturing plain White stone deals 1 heart damage');
+  eq(bCap.grid[0][0], EMPTY);
+});
+
+test('16. Shatter Eye & Crumble Core direct wall destruction does not falsely trigger capture-group effects', () => {
+  // 16a. Shatter Eye on a living Black group's corner True Eye with Chain Lightning + capture charms active
+  const runSE = createNewRun('golden', 1601);
+  runSE.hearts = 3; runSE.maxHearts = 5;
+  runSE.charms.push('chain_link', 'corner_enclosure', 'storm_glass_bead');
+  const bSE = new GoBoard();
+  // Corner True Eye at (0,0) with living wall stones (0,1), (1,0), (1,1) + extension (0,2), (2,0)
+  for (const [r, c] of [[0, 1], [1, 0], [1, 1], [0, 2], [2, 0]]) bSE.setStone(r, c, BLACK);
+  // Adjacent White Surge stone next to wall (0,1)
+  bSE.setStone(1, 2, WHITE, { surge: 1 });
+  // Separate 1-liberty non-Crown Black group in Atari at (8,8)
+  bSE.setStone(8, 8, BLACK);
+  bSE.setStone(7, 8, WHITE);
+  const cSE = new CombatState(getEncounterById('a1_c1'), runSE, {
+    customBoard: bSE,
+    scriptedHand: [
+      { cardId: 'chain_lightning', upgraded: true },
+      { cardId: 'shatter_eye', upgraded: true },
+    ],
+  });
+  cSE.energy = 5;
+  cSE.groupsCapturedThisTurn = 1; // 1 prior capture -> Chain Link would falsely fire if incremented
+  assert(cSE.playCard(cSE.hand[0].uid).ok && cSE.chainLightningActive, 'Chain Lightning active');
+  const seCard = cSE.hand[0];
+  const sePrev = cSE.previewPlacement(0, 0, seCard);
+  assert(sePrev.legal && sePrev.captureCoords.length === 1, 'Shatter Eye preview marks wall stone');
+  eq(sePrev.chainCoords.length, 0, 'Shatter Eye preview must NOT predict Chain Lightning without 0-liberty sweep');
+  cSE.drainEvents();
+  const energyBeforeSE = cSE.energy;
+  const freeBeforeSE = cSE.freeStones;
+  assert(cSE.playCard(seCard.uid, [0, 0]).ok, 'Play Shatter Eye+ at (0,0)');
+  eq(cSE.board.grid[8][8], BLACK, 'Atari group at (8,8) spared: Chain Lightning did NOT fire');
+  eq(cSE.groupsCapturedThisTurn, 1, 'groupsCapturedThisTurn unchanged when no group swept');
+  eq(cSE.capturesTotal, 1, 'Destroyed wall stone counted in capturesTotal');
+  eq(cSE.chainLinkUsed, false, 'Chain Link did not trigger');
+  eq(cSE.cornerHealUsed, false, 'Corner Enclosure did not trigger');
+  eq(cSE.goldEarned, 0, 'Golden Dragon Bowl / Corner Enclosure gold did not trigger');
+  eq(cSE.freeStones, freeBeforeSE, 'Storm-Glass Bead did not trigger');
+  eq(cSE.energy, energyBeforeSE - 1, 'Only Shatter Eye+ cost spent (no Surge/Chain Link energy)');
+  eq(cSE.board.getMeta(1, 2).surge, 1, 'Adjacent Surge Stone charge not consumed');
+  assert(cSE.drainEvents().some(e => e.type === 'capture' && e.count === 1), 'Capture VFX emitted for shattered wall');
+
+  // 16b. Crumble Core on a living Black group touching corner (0,0) with Chain Lightning + capture charms active
+  const runCC = createNewRun('golden', 1602);
+  runCC.hearts = 3; runCC.maxHearts = 5;
+  runCC.charms.push('chain_link', 'corner_enclosure', 'storm_glass_bead');
+  const bCC = new GoBoard();
+  // Living Black group touching corner (0,0) and (1,1) with extra stones so group stays alive
+  for (const [r, c] of [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2]]) bCC.setStone(r, c, BLACK);
+  // White stone at (1,0) adjacent to (0,0) and (1,1) to sacrifice with Crumble Core
+  bCC.setStone(1, 0, WHITE);
+  // Adjacent White Surge stone next to (0,0)/(1,1)
+  bCC.setStone(2, 1, WHITE, { surge: 1 });
+  // Separate 1-liberty non-Crown Black group in Atari at (8,8)
+  bCC.setStone(8, 8, BLACK);
+  bCC.setStone(7, 8, WHITE);
+  const cCC = new CombatState(getEncounterById('a1_c1'), runCC, {
+    customBoard: bCC,
+    scriptedHand: [
+      { cardId: 'chain_lightning', upgraded: true },
+      { cardId: 'crumble_core', upgraded: true },
+    ],
+  });
+  cCC.energy = 6;
+  cCC.groupsCapturedThisTurn = 1;
+  assert(cCC.playCard(cCC.hand[0].uid).ok && cCC.chainLightningActive, 'Chain Lightning active');
+  const ccCard = cCC.hand[0];
+  const ccPrev = cCC.previewPlacement(1, 0, ccCard);
+  assert(ccPrev.legal && ccPrev.captureCoords.length === 2, 'Crumble Core preview marks 2 adjacent Black stones');
+  eq(ccPrev.chainCoords.length, 0, 'Crumble Core preview must NOT predict Chain Lightning without 0-liberty sweep');
+  cCC.drainEvents();
+  const energyBeforeCC = cCC.energy;
+  const freeBeforeCC = cCC.freeStones;
+  assert(cCC.playCard(ccCard.uid, [1, 0]).ok, 'Play Crumble Core+ at (1,0)');
+  eq(cCC.board.grid[0][0], EMPTY, 'Corner wall (0,0) destroyed');
+  eq(cCC.board.grid[1][1], EMPTY, 'Adjacent wall (1,1) destroyed');
+  eq(cCC.board.grid[8][8], BLACK, 'Atari group at (8,8) spared: Chain Lightning did NOT fire');
+  eq(cCC.groupsCapturedThisTurn, 1, 'groupsCapturedThisTurn unchanged when no group swept');
+  eq(cCC.capturesTotal, 2, 'Both destroyed stones counted in capturesTotal');
+  eq(cCC.chainLinkUsed, false, 'Chain Link did not trigger');
+  eq(cCC.cornerHealUsed, false, 'Corner Enclosure did not trigger on direct corner stone deletion');
+  eq(cCC.goldEarned, 0, 'Golden Dragon Bowl / Corner Enclosure gold did not trigger');
+  eq(cCC.freeStones, freeBeforeCC, 'Storm-Glass Bead did not trigger');
+  eq(cCC.energy, energyBeforeCC - 2, 'Only Crumble Core+ cost spent (no Surge/Chain Link energy)');
+  eq(cCC.board.getMeta(2, 1).surge, 1, 'Adjacent Surge Stone charge not consumed');
+  assert(cCC.drainEvents().some(e => e.type === 'capture' && e.count === 2), 'Capture VFX emitted for crumbled stones');
+
+  // 16c. Crumble Core completely wiping a non-Crown Crystal Weaver Shard stuns Crown without firing Chain Lightning
+  const encCW = getEncounterById('a2_boss');
+  const runCW = createNewRun('kaya', 1603);
+  const bCW = buildBoardFromEncounter(encCW);
+  // Place a White stone at (0,1) adjacent to Shard 1 stone (1,1); reduce Shard 1 to 1 stone at (1,1)
+  bCW.removeStone(1, 2);
+  bCW.setStone(0, 1, WHITE);
+  // Add a 1-liberty non-Crown Atari Black stone at (8,0)
+  bCW.setStone(8, 0, BLACK);
+  bCW.setStone(7, 0, WHITE);
+  const cCW = new CombatState(encCW, runCW, {
+    customBoard: bCW,
+    scriptedHand: [
+      { cardId: 'chain_lightning', upgraded: true },
+      { cardId: 'crumble_core', upgraded: true },
+    ],
+  });
+  cCW.energy = 6;
+  assert(cCW.playCard(cCW.hand[0].uid).ok && cCW.chainLightningActive);
+  assert(cCW.playCard(cCW.hand[0].uid, [0, 1]).ok, 'Crumble Core wipes 1-stone Shard at (1,1)');
+  eq(cCW.board.grid[1][1], EMPTY, 'Shard stone (1,1) destroyed');
+  assert(cCW.board.getMeta(4, 4).stunnedTurns >= 1, 'Crystal Weaver stunned when Crumble Core wipes Shard');
+  eq(cCW.board.grid[8][0], BLACK, 'Chain Lightning still does NOT fire on direct Shard wipe');
+  eq(cCW.groupsCapturedThisTurn, 0, 'groupsCapturedThisTurn remains 0 without 0-liberty sweep');
+
+  // 16d. Positive control: Liberty Drain sweeping a 0-liberty Black group DOES preview and trigger Chain Lightning
+  const runLD = createNewRun('kaya', 1604);
+  const bLD = new GoBoard();
+  bLD.setStone(0, 0, BLACK); bLD.setStone(0, 1, WHITE); // 1 liberty at (1,0)
+  bLD.setStone(8, 8, BLACK); bLD.setStone(7, 8, WHITE); // 1 liberty at (8,7)
+  bLD.setStone(4, 4, BLACK); // extra living group so combat continues
+  const cLD = new CombatState(getEncounterById('a1_c1'), runLD, {
+    customBoard: bLD,
+    scriptedHand: [
+      { cardId: 'chain_lightning', upgraded: true },
+      { cardId: 'liberty_drain', upgraded: true },
+    ],
+  });
+  cLD.energy = 5;
+  assert(cLD.playCard(cLD.hand[0].uid).ok && cLD.chainLightningActive);
+  const ldPrev = cLD.previewPlacement(1, 0, cLD.hand[0]);
+  assert(ldPrev.legal && ldPrev.captureCoords.length === 1 && ldPrev.chainCoords.length === 1, 'Liberty Drain 0-lib capture previews Chain Lightning');
+  assert(cLD.playCard(cLD.hand[0].uid, [1, 0]).ok);
+  eq(cLD.board.grid[0][0], EMPTY, 'Swept 0-liberty Black stone captured');
+  eq(cLD.board.grid[8][8], EMPTY, 'Chain Lightning zapped Atari group at (8,8)');
+  eq(cLD.groupsCapturedThisTurn, 2, 'Both swept group and Chain Lightning group counted');
+});
+
+test('17. Enemy Phase non-lethal White capture + room-winning Snapback/Bomb completes triggers & VFX (and lethal exits early)', () => {
+  // 17a. Multi-intent Boss Enemy Phase: non-lethal plain White capture + room-winning Corner Snapback Trap capture
+  const encBoss = getEncounterById('a1_boss');
+  const runSB = createNewRun('golden', 1701);
+  runSB.hearts = 5; runSB.maxHearts = 5;
+  runSB.charms.push('corner_enclosure');
+  const bSB = new GoBoard();
+  // Boss Crown Core group at (1,0)-(1,1)-(1,2)-(0,2) with sole liberty (0,0) capturing Snapback decoy at (0,1)
+  bSB.setStone(1, 0, BLACK, { archetype: 'crown_core', crown: true });
+  bSB.setStone(1, 1, BLACK, { archetype: 'boss_guard' });
+  bSB.setStone(1, 2, BLACK, { archetype: 'boss_guard' });
+  bSB.setStone(0, 2, BLACK, { archetype: 'boss_guard' });
+  for (const [r, c] of [[2, 0], [2, 1], [2, 2], [1, 3], [0, 3]]) bSB.setStone(r, c, WHITE);
+  bSB.setStone(0, 1, WHITE, { decoy: true, snapback: true });
+  // Second Black group capturing plain White stone at (8,8) via (7,8) for 1 non-lethal heart damage
+  bSB.setStone(8, 7, BLACK, { archetype: 'crawler' });
+  bSB.setStone(7, 7, BLACK, { archetype: 'crawler' });
+  bSB.setStone(8, 8, WHITE);
+  const cSB = new CombatState(encBoss, runSB, { customBoard: bSB, scriptedHand: [] });
+  eq(cSB.intents.length, 2, 'Both Boss Snapback capture and Crawler plain-White capture planned');
+  cSB.drainEvents();
+  cSB.endTurn();
+  eq(cSB.status, 'victory', 'Room won via Enemy-Phase Boss Crown Core Snapback recapture');
+  eq(cSB.capturesTotal, 5, 'capturesTotal includes all 5 Snapback-recaptured Boss stones');
+  eq(cSB.bestSingleCapture, 5, 'bestSingleCapture records 5-stone Snapback recapture');
+  eq(cSB.goldEarned, 40, 'Golden Dragon Bowl (+15g) + Corner Enclosure (+25g) awarded');
+  eq(cSB.hearts, 5, 'Corner Enclosure heals +1 heart after 1 non-lethal capture damage (5 -> 4 -> 5)');
+  assert(cSB.cornerHealUsed, 'Corner Enclosure marked used');
+  const sbEvs = cSB.drainEvents();
+  assert(sbEvs.some(e => e.type === 'damage' && e.amount === 1), 'Damage VFX emitted');
+  eq(sbEvs.filter(e => e.type === 'enemy_move').length, 2, 'Both enemy_move VFX events emitted');
+  assert(sbEvs.some(e => e.type === 'place_white' && e.r === 0 && e.c === 1), 'Snapback place_white VFX emitted');
+  assert(sbEvs.some(e => e.type === 'capture' && e.count === 5), 'Capture VFX emitted for 5 stones');
+  assert(sbEvs.some(e => e.type === 'toast' && e.text.includes('CORNER ENCLOSURE')), 'Corner Enclosure toast emitted');
+  assert(sbEvs.some(e => e.type === 'toast' && e.text.includes('SNAPBACK RECAPTURE')), 'Snapback toast emitted');
+  eq(sbEvs[sbEvs.length - 1].type, 'victory', 'Victory event emitted after Enemy-Phase triggers');
+
+  // 17b. Enemy Phase non-lethal plain White capture + room-winning Bomb Stone blast (3 stones blasted)
+  const runB = createNewRun('golden', 1702);
+  runB.hearts = 5; runB.maxHearts = 5;
+  const bB = new GoBoard();
+  // 3-stone White group {(0,0) plain, (0,1) Bomb, (0,2) Bomb} with sole liberty at (1,2)
+  bB.setStone(0, 0, WHITE);
+  bB.setStone(0, 1, WHITE, { bomb: true });
+  bB.setStone(0, 2, WHITE, { bomb: true });
+  bB.grid[1][0] = CRACKED;
+  bB.grid[0][4] = CRACKED;
+  bB.setStone(1, 1, BLACK, { archetype: 'crawler' }); // plans capture at (1,2)
+  bB.setStone(0, 3, BLACK, { archetype: 'crawler' }); // plans escape at (1,3) > (1,2)
+  const cB = new CombatState(getEncounterById('a1_c1'), runB, { customBoard: bB, scriptedHand: [] });
+  cB.drainEvents();
+  cB.endTurn();
+  eq(cB.status, 'victory', 'Room won via Enemy-Phase Bomb Stone blast clearing all Black stones');
+  eq(cB.board.getGroups(BLACK).length, 0, 'All Black stones cleared by Bomb blast');
+  eq(cB.hearts, 4, 'Non-lethal 1 heart damage applied (5 -> 4)');
+  eq(cB.capturesTotal, 3, 'capturesTotal records all 3 Bomb-blasted Black stones');
+  eq(cB.bestSingleCapture, 3, 'bestSingleCapture records 3-stone Bomb blast');
+  eq(cB.goldEarned, 15, 'Golden Dragon Bowl (+15g) awarded for >=3 Bomb-blasted stones');
+  const bEvs = cB.drainEvents();
+  assert(bEvs.some(e => e.type === 'damage' && e.amount === 1), 'Damage VFX emitted');
+  assert(bEvs.some(e => e.type === 'enemy_move' && e.r === 1 && e.c === 2), 'enemy_move VFX emitted');
+  assert(bEvs.some(e => e.type === 'bomb' && e.blasted.length === 3), 'Bomb VFX emitted with 3 blasted stones');
+  assert(bEvs.some(e => e.type === 'capture' && e.count === 3), 'Capture VFX emitted for 3 blasted stones');
+  eq(bEvs[bEvs.length - 1].type, 'victory', 'Victory event emitted after Bomb triggers');
+
+  // 17c. Lethal control: hearts <= 0 from White capture exits early as defeat (no Corner Enclosure resurrection)
+  const runL = createNewRun('golden', 1703);
+  runL.hearts = 1; runL.maxHearts = 5;
+  runL.charms.push('corner_enclosure');
+  const cL = new CombatState(encBoss, runL, { customBoard: bSB.clone(), scriptedHand: [] });
+  cL.drainEvents();
+  cL.endTurn();
+  eq(cL.status, 'defeat', 'Lethal Enemy-Phase White capture triggers immediate defeat');
+  eq(cL.hearts, 0, 'Hearts remain 0 (not healed back by Corner Enclosure)');
+  eq(cL.cornerHealUsed, false, 'Corner Enclosure did not fire after lethal damage');
+  eq(cL.goldEarned, 0, 'No victory/capture gold awarded on lethal defeat');
+});
+
+test('18. GoBoard Cache Invalidation (TrackedSet, clone(), Direct Grid Writes & Visual Summary Hits)', () => {
+  const b = new GoBoard();
+  b.setStone(4, 4, BLACK);
+  b.setStone(3, 4, WHITE); b.setStone(5, 4, WHITE); b.setStone(4, 3, WHITE);
+  const hitsBefore = BOARD_CACHE_STATS.hits;
+  const sum1 = b.getBoardVisualSummary();
+  assert(sum1.blackAtariKeys.has('4,4'), 'Single liberty Black stone detected in Atari');
+  const sum2 = b.getBoardVisualSummary();
+  assert(sum1 === sum2, 'Repeated getBoardVisualSummary returns cached reference');
+  assert(BOARD_CACHE_STATS.hits > hitsBefore, 'Board cache hit counter increments');
+
+  // Direct grid write (bypassing setCracked) must still invalidate cache via lossless 4-int grid stamp!
+  b.grid[4][5] = CRACKED;
+  const gAfterCrack = b.groupAt(4, 4);
+  eq(gAfterCrack.liberties.size, 0, 'Direct grid[r][c] = CRACKED invalidates cached liberties');
+
+  // Clone preserves TrackedSet voidSparks tracking and gets fresh isolated cache slots
+  const c1 = new GoBoard();
+  c1.setStone(4, 4, BLACK);
+  c1.setStone(3, 4, WHITE); c1.setStone(5, 4, WHITE); c1.setStone(4, 3, WHITE);
+  const cloned = c1.clone();
+  eq(cloned.groupAt(4, 4).liberties.size, 1);
+  const vBefore = cloned.version;
+  cloned.voidSparks.add('4,5');
+  assert(cloned.version > vBefore, 'Cloned board voidSparks.add bumps cloned.version');
+  eq(cloned.groupAt(4, 4).liberties.size, 0, 'Cloned board cache invalidates when voidSparks mutates');
+  eq(c1.groupAt(4, 4).liberties.size, 1, 'Parent board remains unaffected by clone mutation');
+
+  // Direct board.meta mutations in combat.js (time_freeze & tigers_bite stun mode) bump board.version
+  const runMeta = createNewRun('kaya', 1801);
+  const bMeta = new GoBoard();
+  // Tiger's Mouth around (4,4) with adjacent Black stone at (4,5) + second Black stone at (1,1)
+  bMeta.setStone(3, 4, WHITE); bMeta.setStone(5, 4, WHITE); bMeta.setStone(4, 3, WHITE);
+  bMeta.setStone(4, 5, BLACK, { archetype: 'crawler' });
+  bMeta.setStone(1, 1, BLACK, { archetype: 'crawler' });
+  const cMeta = new CombatState(getEncounterById('a1_c1'), runMeta, {
+    customBoard: bMeta,
+    scriptedHand: [
+      { cardId: 'time_freeze', upgraded: false },
+      { cardId: 'tigers_bite', upgraded: false },
+    ],
+  });
+  cMeta.energy = 6;
+  const vBeforeTF = cMeta.board.version;
+  assert(cMeta.playCard(cMeta.hand[0].uid, [1, 1]).ok, 'Play Time Freeze on (1,1)');
+  eq(cMeta.board.getMeta(1, 1).stunnedTurns, 2, 'Time Freeze sets stunnedTurns=2');
+  assert(cMeta.board.version > vBeforeTF, 'Time Freeze direct meta mutation bumps board.version');
+
+  const vBeforeTB = cMeta.board.version;
+  assert(cMeta.playCard(cMeta.hand[0].uid, [4, 4]).ok, "Play Tiger's Bite stun mode on jaw (4,4)");
+  eq(cMeta.board.grid[4][4], EMPTY, "Tiger's Bite stun mode does not place a stone");
+  eq(cMeta.board.getMeta(4, 5).stunnedTurns, 1, "Tiger's Bite stun mode sets stunnedTurns=1");
+  assert(cMeta.board.version > vBeforeTB, "Tiger's Bite stun mode direct meta mutation bumps board.version");
+});
+
+const passed = results.filter(r => r.pass).length;
+const summary = { passed, total: results.length, allPass: passed === results.length, results };
+document.getElementById('out').textContent = JSON.stringify(summary, null, 2);
+document.title = summary.allPass ? `PASS:${passed}/${results.length}` : `FAIL:${passed}/${results.length}`;
+</script>
+</body>
+</html>

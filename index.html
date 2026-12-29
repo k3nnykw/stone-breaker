@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Stone Breaker" />
+  <meta name="theme-color" content="#0b161a" />
+  <title>Stone Breaker — Go × Roguelike Dungeon Puzzle</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-root">
+    <!-- Dual Canvas Stack over Hand-Painted Cavern/Screen Backdrop -->
+    <div id="stage" class="stage" aria-label="9x9 Go Board">
+      <div id="biome-backdrop" class="biome-backdrop" aria-hidden="true"></div>
+      <canvas id="gpu-canvas" class="board-canvas"></canvas>
+      <canvas id="overlay-canvas" class="board-canvas"></canvas>
+    </div>
+
+    <!-- Top Run Status Bar (56px fixed) -->
+    <header id="top-bar" class="top-bar hidden">
+      <div class="top-left">
+        <div id="hud-hearts" class="hud-pill hearts-pill" aria-label="Hearts"></div>
+        <div id="hud-gold" class="hud-pill gold-pill" aria-label="Gold"></div>
+      </div>
+      <div id="hud-charms" class="charms-strip" aria-label="Go Charms"></div>
+      <div class="top-right">
+        <div id="hud-floor" class="hud-pill floor-pill"></div>
+        <button id="btn-settings" class="icon-btn" title="Settings & Rules" aria-label="Settings"><img class="hud-gear-img" src="./assets/ui/icon_settings.webp" alt="Settings" draggable="false" /></button>
+      </div>
+    </header>
+
+    <!-- Boss Pure-Go Status Sub-Banner (NO HP bars!) -->
+    <div id="boss-banner" class="boss-banner hidden">
+      <div id="boss-name" class="boss-name"></div>
+      <div id="boss-status" class="boss-status"></div>
+    </div>
+
+    <!-- Landscape Left Rail (Frameless Bowl/Buffs top-left + Sculpted Concept-Art Resource Anchor bottom-left!) -->
+    <aside id="left-rail" class="side-rail left-rail hidden">
+      <div class="left-top-meta">
+        <div id="rail-bowl" class="rail-card bowl-badge"></div>
+        <div id="rail-buffs" class="buffs-list"></div>
+      </div>
+      <div class="left-bottom-anchor">
+        <div id="rail-free-stone" class="resource-pill free-stone-pill">
+          <img class="hud-stone-img" src="./assets/ui/stone_white_3d.webp" alt="" draggable="false" />
+          <span class="res-label">FREE STONE: <strong id="free-stone-val">1</strong></span>
+        </div>
+        <div id="rail-energy" class="resource-pill energy-pill">
+          <img class="hud-energy-orb" src="./assets/ui/energy_gem.webp" alt="" draggable="false" />
+          <div class="energy-body">
+            <span class="res-label">ENERGY <strong id="energy-val">3/3</strong></span>
+            <span class="energy-gems" id="energy-gems"></span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Landscape Right Rail (Sleek Assist/Piles/Undo top-right + Sculpted Forged-Gold END TURN crest bottom-right!) -->
+    <aside id="right-rail" class="side-rail right-rail hidden">
+      <div class="right-top-controls">
+        <button id="btn-assist" class="rail-btn assist-tab">ASSIST: ON</button>
+        <div class="pile-row">
+          <button id="btn-deck" class="rail-btn small-btn">DECK (<span id="deck-count">0</span>)</button>
+          <button id="btn-discard" class="rail-btn small-btn">DISCARD (<span id="discard-count">0</span>)</button>
+        </div>
+        <div class="sub-action-row">
+          <button id="btn-undo" class="rail-btn small-btn accent-btn hidden">UNDO (1)</button>
+        </div>
+      </div>
+      <div class="right-bottom-anchor">
+        <div id="touch-confirm-box" class="touch-confirm-box hidden">
+          <button id="btn-confirm-move" class="rail-btn confirm-btn">✓ OK</button>
+          <button id="btn-cancel-move" class="rail-btn cancel-btn">✕</button>
+        </div>
+        <button id="btn-end-turn" class="rail-btn end-turn-btn">END TURN</button>
+      </div>
+    </aside>
+
+    <!-- Portrait Compact Status Strip (60px above card tray when H > W) -->
+    <div id="portrait-strip" class="portrait-strip hidden">
+      <div class="strip-group strip-left">
+        <span class="strip-badge bowl-strip-badge" id="p-bowl" title="Active Enchanted Go Bowl"></span>
+        <span class="strip-badge" id="p-free-stone"><img class="strip-icon" src="./assets/ui/stone_white_3d.webp" alt="" draggable="false" /><span>1</span></span>
+        <span class="strip-badge energy-text" id="p-energy"><img class="strip-icon" src="./assets/ui/energy_gem.webp" alt="" draggable="false" /><span>3/3</span></span>
+        <div class="strip-buffs hidden" id="p-buffs" aria-label="Active Buffs"></div>
+      </div>
+      <div class="strip-group hidden" id="p-confirm-group">
+        <button id="p-btn-confirm" class="strip-btn confirm-btn hidden">✓ OK</button>
+        <button id="p-btn-cancel" class="strip-btn cancel-btn hidden">✕</button>
+      </div>
+      <div class="strip-group">
+        <button id="p-btn-undo" class="strip-btn accent-btn hidden" title="Undo last move (Time-Stone Charm)" aria-label="Undo">UNDO</button>
+        <button id="p-btn-assist" class="strip-btn">ASSIST</button>
+        <button id="p-btn-deck" class="strip-btn" title="Draw Pile" aria-label="Draw Pile">DECK <span id="p-deck-count">0</span></button>
+        <button id="p-btn-discard" class="strip-btn" title="Discard Pile" aria-label="Discard Pile">DISCARD <span id="p-discard-count">0</span></button>
+        <button id="p-btn-end-turn" class="strip-btn end-turn-btn">END TURN</button>
+      </div>
+    </div>
+
+    <!-- Bottom Magic Card Hand Tray (196px standard / 182px compact) -->
+    <section id="card-tray" class="card-tray hidden" aria-label="Magic Card Hand"></section>
+
+    <!-- Tutorial Mentor HUD (Zero Walls of Text, Non-Occluding) -->
+    <div id="tutorial-hud" class="tutorial-hud hidden">
+      <div class="tut-top">
+        <div class="tut-pips" id="tut-pips"></div>
+        <div class="tut-title" id="tut-title"></div>
+        <button id="btn-tut-skip" class="tut-skip-btn">SKIP</button>
+      </div>
+      <div class="tut-mentor-card" id="tut-mentor-card">
+        <div class="tut-avatar"><img src="./assets/ui/mentor_carver.webp" alt="The Stone Carver" draggable="false" /></div>
+        <div class="tut-text-wrap">
+          <div class="tut-speaker">THE STONE CARVER</div>
+          <div class="tut-prompt" id="tut-prompt"></div>
+          <div class="tut-nudge hidden" id="tut-nudge"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fullscreen Screens / Modal Overlays (Title, Bowl Picker, 3-Act Map, Draft, Merchant, Shrine, Event, Settings, End) -->
+    <div id="overlay-layer" class="overlay-layer"></div>
+
+    <!-- Charm Tooltip / End-Turn Guardrail Popover -->
+    <div id="popover-layer" class="popover-layer hidden"></div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
