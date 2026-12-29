@@ -592,16 +592,30 @@ def plan_enemy_intents(board: GoBoard, turn_num: int, boss_id: Optional[str] = N
             pos for pos in sorted(g.liberties)
             if pos not in reserved and board.can_place(pos[0], pos[1], BLACK)[0]
         ]
-        if not legal_libs and g.archetype != "ko_phantom":
+
+        # Priority 1 candidates: ANY White group in Atari bordering Black group g
+        # (including captures on the outer edge of White not directly orthogonal to Black!)
+        cap_cands_set = {p for p in legal_libs if p in white_atari_libs}
+        for wg in white_groups:
+            if len(wg.liberties) != 1:
+                continue
+            lib_pos = next(iter(wg.liberties))
+            if lib_pos in cap_cands_set or lib_pos in reserved:
+                continue
+            touches_g = any(nb in g.stones for ws in wg.stones for nb in neighbors(ws[0], ws[1]))
+            if touches_g and board.can_place(lib_pos[0], lib_pos[1], BLACK)[0]:
+                cap_cands_set.add(lib_pos)
+        cap_cands = sorted(cap_cands_set)
+
+        if not legal_libs and not cap_cands and g.archetype != "ko_phantom":
             continue
 
         chosen: Optional[Tuple[int, int]] = None
         kind = "spread"
 
-        # Priority 1: Capture any White group in Atari if a liberty matches
-        cap_cands = [p for p in legal_libs if p in white_atari_libs]
+        # Priority 1: Capture any bordering White group in Atari
         if cap_cands:
-            chosen = max(cap_cands, key=lambda p: (white_atari_libs[p], -p[0], -p[1]))
+            chosen = max(cap_cands, key=lambda p: (white_atari_libs.get(p, 0), -p[0], -p[1]))
             kind = "capture"
 
         # Priority 2: Escape own Atari (if escaping actually increases liberties to >= 2)

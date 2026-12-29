@@ -60,6 +60,7 @@ export class CombatState {
     this.infuseSurge = 0; // 0 = none, 1 = +1E, 2 = +2E
     this.grandSymmetryActive = false;
     this.senteThisTurn = false;
+    this.senteStunnedGroupId = null;
     this.senteFeatherUsed = false;
     this.atariBellUsed = false;
     this.chainLinkUsed = false;
@@ -170,6 +171,7 @@ export class CombatState {
         infuseSurge: this.infuseSurge,
         grandSymmetryActive: this.grandSymmetryActive,
         senteThisTurn: this.senteThisTurn,
+        senteStunnedGroupId: this.senteStunnedGroupId,
         senteFeatherUsed: this.senteFeatherUsed,
         atariBellUsed: this.atariBellUsed,
         chainLinkUsed: this.chainLinkUsed,
@@ -321,6 +323,7 @@ export class CombatState {
     this.infuseSurge = 0;
     this.grandSymmetryActive = false;
     this.senteThisTurn = false;
+    this.senteStunnedGroupId = null;
     this.senteFeatherUsed = false;
     this.atariBellUsed = false;
     this.chainLinkUsed = false;
@@ -601,11 +604,14 @@ export class CombatState {
 
     this.emit('place_white', { r, c, isBomb, anchorTurns, surge });
 
-    // Sente Denial check!
+    // Sente Denial check! (1st denied group per turn is fully stunned; 2nd+ blocked groups adapt!)
     const sente = applySenteDenial(this.intents, r, c);
     if (sente.denied) {
       this.senteThisTurn = true;
       this.senteDenialsTotal += sente.deniedCount;
+      if (this.senteStunnedGroupId === null && sente.deniedIntents?.length) {
+        this.senteStunnedGroupId = sente.deniedIntents[0].groupId;
+      }
       this.emit('sente', { r, c, count: sente.deniedCount });
       if (this.charms.has('sente_feather') && !this.senteFeatherUsed) {
         this.senteFeatherUsed = true;
@@ -1333,7 +1339,11 @@ export class CombatState {
     const enemyRes = resolveEnemyIntents(this.board, this.intents, {
       martyrActive: this.martyrActive,
       snapbackMirrorAvailable: this.charms.has('snapback_mirror') && !this.snapbackMirrorUsed,
+      senteStunnedGroupId: this.senteStunnedGroupId,
     });
+    if (enemyRes.adaptedCount > 0) {
+      this.emit('toast', { text: 'BLACK ADAPTS! (1 SENTE STUN / TURN)', color: '#ffb870', dur: 2000 });
+    }
 
     // Clear feedback banner whenever Black cannot place any stone during Enemy Phase
     if (enemyRes.executed.length === 0 && this.board.getGroups(BLACK).length > 0) {

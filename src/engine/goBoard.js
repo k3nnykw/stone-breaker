@@ -743,17 +743,39 @@ export function planEnemyIntents(board, turnNum, bossId = null) {
       .sort(cmpPos)
       .filter(([r, c]) => !reserved.has(keyOf(r, c)) && board.canPlace(r, c, BLACK).ok);
 
-    if (!legalLibs.length && g.archetype !== 'ko_phantom') continue;
+    // Priority 1 candidates: ANY White group in Atari that borders Black group `g`
+    // (even if the killing liberty sits on the far/outer edge of White, like A6!)
+    const capCandsMap = new Map();
+    for (const [r, c] of legalLibs) {
+      const k = keyOf(r, c);
+      if (whiteAtariLibs.has(k)) capCandsMap.set(k, [r, c]);
+    }
+    for (const wg of whiteGroups) {
+      if (wg.liberties.size !== 1) continue;
+      const libKey = [...wg.liberties][0];
+      if (capCandsMap.has(libKey) || reserved.has(libKey)) continue;
+      const touchesG = [...wg.stones].some(wk => {
+        const [wr, wc] = parseKey(wk);
+        return neighbors(wr, wc).some(([nr, nc]) => g.stones.has(keyOf(nr, nc)));
+      });
+      if (!touchesG) continue;
+      const [lr, lc] = parseKey(libKey);
+      if (board.canPlace(lr, lc, BLACK).ok) {
+        capCandsMap.set(libKey, [lr, lc]);
+      }
+    }
+    const capCands = [...capCandsMap.values()];
+
+    if (!legalLibs.length && !capCands.length && g.archetype !== 'ko_phantom') continue;
 
     let chosen = null;
     let kind = 'spread';
 
-    // Priority 1: Capture any White group in Atari
-    const capCands = legalLibs.filter(([r, c]) => whiteAtariLibs.has(keyOf(r, c)));
+    // Priority 1: Capture any bordering White group in Atari
     if (capCands.length) {
       capCands.sort((a, b) => {
-        const da = whiteAtariLibs.get(keyOf(a[0], a[1]));
-        const db = whiteAtariLibs.get(keyOf(b[0], b[1]));
+        const da = whiteAtariLibs.get(keyOf(a[0], a[1])) || 0;
+        const db = whiteAtariLibs.get(keyOf(b[0], b[1])) || 0;
         if (db !== da) return db - da;
         return cmpPos(a, b);
       });
@@ -1009,7 +1031,35 @@ export function applySenteDenial(intents, r, c) {
   return { denied: deniedIntents.length > 0, deniedIntents, deniedCount: deniedIntents.length };
 }
 
-export function resolveEnemyIntents(board, intents, { martyrActive = false, snapbackMirrorAvailable = false } = {}) {
+function findFallbackLiberty(board, grp) {
+  const legalLibs = [...grp.liberties]
+    .map(parseKey)
+    .sort(cmpPos)
+    .filter(([r, c]) => board.canPlace(r, c, BLACK).ok && !board.isTrueEye(r, c, grp.stones));
+  if (!legalLibs.length) return null;
+  const curEyes = board.trueEyesOfGroup(grp).length;
+  let bestP = null;
+  let bestScore = null;
+  for (const p of legalLibs) {
+    const test = board.clone();
+    const res = test.placeStone(p[0], p[1], BLACK);
+    if (!res.ok) continue;
+    // Blocking a red rune still protects against instant capture or a brand-new True Eye on the fallback
+    if (res.captured.length > 0) continue;
+    const ng = test.groupAt(p[0], p[1]);
+    if (ng && test.trueEyesOfGroup(ng).length > curEyes) continue;
+    const nlibs = ng ? ng.liberties.size : 0;
+    const distC = -(Math.abs(p[0] - 4) + Math.abs(p[1] - 4));
+    const tup = [nlibs * 4, distC, -p[0] * 10 - p[1]];
+    if (!bestScore || tup[0] > bestScore[0] || (tup[0] === bestScore[0] && (tup[1] > bestScore[1] || (tup[1] === bestScore[1] && tup[2] > bestScore[2])))) {
+      bestScore = tup;
+      bestP = p;
+    }
+  }
+  return bestP;
+}
+
+export function resolveEnemyIntents(board, intents, { martyrActive = false, snapbackMirrorAvailable = false, senteStunnedGroupId = null } = {}) {
   board.clearKo(WHITE);
   const executed = [];
   const skipped = [];
@@ -1017,30 +1067,72 @@ export function resolveEnemyIntents(board, intents, { martyrActive = false, snap
   let whiteCapturedDamage = 0;
   let mirrorAvailable = snapbackMirrorAvailable;
   let mirrorConsumed = false;
+  let adaptedCount = 0;
+  const adaptedGroups = new Set();
 
   const ordered = [...intents].sort((a, b) => a.row !== b.row ? a.row - b.row : (a.col !== b.col ? a.col - b.col : a.groupId - b.groupId));
   for (const it of ordered) {
-    if (it.denied) { skipped.push({ intent: it, reason: 'denied' }); continue; }
     const sources = it.sourceStones?.length ? it.sourceStones : [it.sourceStone];
     const liveStones = sources.filter(([sr, sc]) => inBounds(sr, sc) && board.grid[sr][sc] === BLACK);
-    if (!liveStones.length) { skipped.push({ intent: it, reason: 'group_captured' }); continue; }
 
+    // Option A Anti-Lockdown: Only the FIRST Sente-denied group each turn is fully stunned;
+    // any 2nd+ blocked primary group still loses its vital red-rune spot, but adapts onto another safe liberty!
+    let targetRow = it.row;
+    let targetCol = it.col;
+    let isAdapted = false;
     let unstunnedGroup = null;
-    for (const [sr, sc] of liveStones) {
-      const grp = board.groupAt(sr, sc);
-      if (grp && ![...grp.stones].some(sk => board.meta.get(sk)?.stunnedTurns > 0)) {
-        unstunnedGroup = grp;
-        break;
+
+    if (it.denied) {
+      const canAdapt = (
+        senteStunnedGroupId !== null &&
+        it.groupId !== senteStunnedGroupId &&
+        it.kind !== 'split' &&
+        it.kind !== 'guard' &&
+        !adaptedGroups.has(it.groupId) &&
+        liveStones.length > 0
+      );
+      if (canAdapt) {
+        for (const [sr, sc] of liveStones) {
+          const grp = board.groupAt(sr, sc);
+          if (grp && ![...grp.stones].some(sk => board.meta.get(sk)?.stunnedTurns > 0)) {
+            unstunnedGroup = grp;
+            break;
+          }
+        }
+        if (unstunnedGroup) {
+          const fb = findFallbackLiberty(board, unstunnedGroup);
+          if (fb) {
+            targetRow = fb[0];
+            targetCol = fb[1];
+            isAdapted = true;
+            adaptedGroups.add(it.groupId);
+          }
+        }
       }
+      if (!isAdapted) {
+        skipped.push({ intent: it, reason: 'denied' });
+        continue;
+      }
+    } else {
+      if (!liveStones.length) { skipped.push({ intent: it, reason: 'group_captured' }); continue; }
+      for (const [sr, sc] of liveStones) {
+        const grp = board.groupAt(sr, sc);
+        if (grp && ![...grp.stones].some(sk => board.meta.get(sk)?.stunnedTurns > 0)) {
+          unstunnedGroup = grp;
+          break;
+        }
+      }
+      if (!unstunnedGroup) { skipped.push({ intent: it, reason: 'stunned' }); continue; }
     }
-    if (!unstunnedGroup) { skipped.push({ intent: it, reason: 'stunned' }); continue; }
 
     let arch = it.archetype !== 'crawler' ? it.archetype : unstunnedGroup.archetype;
     if (arch === 'crown_core') arch = 'boss_guard';
-    const res = board.placeStone(it.row, it.col, BLACK, { archetype: arch });
+    const res = board.placeStone(targetRow, targetCol, BLACK, { archetype: arch });
     if (!res.ok) { skipped.push({ intent: it, reason: res.reason }); continue; }
 
-    executed.push({ intent: it, res });
+    const resolvedIntent = isAdapted ? { ...it, row: targetRow, col: targetCol, kind: 'spread', adapted: true } : it;
+    if (isAdapted) adaptedCount++;
+    executed.push({ intent: resolvedIntent, res });
     for (const cap of res.captured) {
       if (cap.meta.snapback && board.canPlace(cap.r, cap.c, WHITE, { allowKo: true }).ok) {
         const sres = board.placeStone(cap.r, cap.c, WHITE, null, { allowKo: true });
@@ -1056,7 +1148,7 @@ export function resolveEnemyIntents(board, intents, { martyrActive = false, snap
     }
   }
   board.clearKo(BLACK);
-  return { executed, skipped, whiteCapturedDamage, snapbackRecaptures, snapbackMirrorConsumed: mirrorConsumed };
+  return { executed, skipped, whiteCapturedDamage, snapbackRecaptures, snapbackMirrorConsumed: mirrorConsumed, adaptedCount };
 }
 
 export function evaluateTwoEyeEruptions(board, isBoss = false) {
