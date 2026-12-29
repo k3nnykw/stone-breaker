@@ -995,13 +995,22 @@ export class CombatState {
     } else if (cid === 'bomb_stone') {
       this.infuseBomb = true;
       if (ci.upgraded) this.drawCards(1);
-      this.emit('toast', { text: ci.upgraded ? 'BOMB STONE+ ARMED! (+1 DRAW)' : 'BOMB STONE ARMED! (Throw-In Legal)' });
+      const bombMsg = this.freeStones <= 0
+        ? 'BOMB ARMED! (0 FREE STONES — PLAY A STONE CARD)'
+        : (ci.upgraded ? 'BOMB STONE+ ARMED! (+1 DRAW)' : 'BOMB STONE ARMED! (Throw-In Legal)');
+      this.emit('toast', { text: bombMsg, color: this.freeStones <= 0 ? '#ffb870' : '#ffe285', dur: this.freeStones <= 0 ? 2000 : 1250 });
     } else if (cid === 'anchor_stone') {
       this.infuseAnchorTurns = Math.max(this.infuseAnchorTurns, ci.upgraded ? 3 : 2);
-      this.emit('toast', { text: `ANCHOR STONE · ${this.infuseAnchorTurns} TURNS` });
+      const anchorMsg = this.freeStones <= 0
+        ? 'ANCHOR ARMED! (0 FREE STONES — PLAY A STONE CARD)'
+        : `ANCHOR STONE · ${this.infuseAnchorTurns} TURNS`;
+      this.emit('toast', { text: anchorMsg, color: this.freeStones <= 0 ? '#ffb870' : '#ffe285', dur: this.freeStones <= 0 ? 2000 : 1250 });
     } else if (cid === 'surge_stone') {
       this.infuseSurge = Math.max(this.infuseSurge, ci.upgraded ? 2 : 1);
-      this.emit('toast', { text: 'SURGE STONE INFUSED!' });
+      const surgeMsg = this.freeStones <= 0
+        ? 'SURGE ARMED! (0 FREE STONES — PLAY A STONE CARD)'
+        : 'SURGE STONE INFUSED!';
+      this.emit('toast', { text: surgeMsg, color: this.freeStones <= 0 ? '#ffb870' : '#ffe285', dur: this.freeStones <= 0 ? 2000 : 1250 });
     } else if (cid === 'chain_lightning') {
       this.chainLightningActive = true;
       this.emit('toast', { text: '⚡ CHAIN LIGHTNING ACTIVE!' });

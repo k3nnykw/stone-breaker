@@ -562,7 +562,10 @@ function commitActiveNode() {
   if (!app.run || !app.activeNodeId) return;
   const node = findNode(app.run, app.activeNodeId);
   if (node) {
-    node.visited = true;
+    if (!node.visited) {
+      node.visited = true;
+      app.run.stats.floorsCleared = Math.max(app.run.stats.floorsCleared || 0, node.floor);
+    }
     app.run.currentNodeId = node.id;
     app.run.currentFloor = node.floor;
     app.run.act = node.act;
@@ -663,9 +666,8 @@ function handleCombatFinished() {
     return;
   }
 
-  // Victory! Commit the cleared combat/elite/boss node now.
+  // Victory! Commit the cleared combat/elite/boss node now (also updates stats.floorsCleared).
   commitActiveNode();
-  app.run.stats.floorsCleared++;
   const tier = c.encounter.tier;
   const goldReward = tier === 'boss' ? 90 : (tier === 'elite' ? 72 : 38);
   app.run.gold += goldReward;
@@ -1298,6 +1300,17 @@ function commitBoardIntersection(r, c) {
     refreshUI();
   } else {
     app.sound.playNudge();
+    if (res.reason === 'no_free_stone' && app.renderer?.geom) {
+      const hasInfuse = combat.infuseBomb || combat.infuseAnchorTurns > 0 || combat.infuseSurge > 0;
+      const msg = hasInfuse
+        ? 'NO FREE STONE LEFT · PLAY A STONE CARD OR DOUBLE MOVE!'
+        : 'NO FREE STONE LEFT THIS TURN!';
+      app.particles.addToast(app.renderer.geom.centerX, (app.renderer.geom.safePlayTop ?? 64) + 26, msg, '#ffbe70', 1900);
+    } else if (res.reason === 'suicide' && app.renderer?.geom) {
+      app.particles.addToast(app.renderer.geom.centerX, (app.renderer.geom.safePlayTop ?? 64) + 26, 'ILLEGAL SUICIDE · USE BOMB STONE FOR THROW-INS!', '#ff8490', 1700);
+    } else if (res.reason === 'ko' && app.renderer?.geom) {
+      app.particles.addToast(app.renderer.geom.centerX, (app.renderer.geom.safePlayTop ?? 64) + 26, 'KO RULE · PLAY ELSEWHERE OR USE KO BREAKER!', '#ff8490', 1700);
+    }
   }
 }
 
@@ -1335,7 +1348,8 @@ function bindEvents() {
     }
     const [r, c] = hit;
     // Tutorial always resolves immediately (spotlight placement or forgiving soft-block nudge).
-    if (shouldConfirmTap(ev.pointerType) && app.screen !== 'tutorial') {
+    // When 0 Free Stones remain and no card is selected, resolve immediately so the warning toast fires on tap 1.
+    if (shouldConfirmTap(ev.pointerType) && app.screen !== 'tutorial' && (app.selectedCardUid || combat.freeStones > 0)) {
       if (app.pendingTouchPos && app.pendingTouchPos[0] === r && app.pendingTouchPos[1] === c) {
         app.pendingTouchPos = null;
         commitBoardIntersection(r, c);
@@ -1554,7 +1568,7 @@ function buildRenderState() {
   const board = combat.board;
   const koKey = board.koPoint ? `${board.koPoint[0]},${board.koPoint[1]},${board.koColor}` : '';
   const step1Key = step1Pos ? `${step1Pos[0]},${step1Pos[1]}` : '';
-  const activeBuffSig = `${combat.infuseBomb ? 1 : 0}:${combat.infuseAnchorTurns || 0}:${combat.chainLightningActive ? 1 : 0}:${combat.koBreakerActive ? 1 : 0}`;
+  const activeBuffSig = `${combat.freeStones}:${combat.infuseBomb ? 1 : 0}:${combat.infuseAnchorTurns || 0}:${combat.chainLightningActive ? 1 : 0}:${combat.koBreakerActive ? 1 : 0}`;
   const cardKey = activeCard ? `${activeCard.uid}:${activeCard.upgraded ? 1 : 0}` : '';
   const baseKey = `${getObjId(combat)}|${getObjId(board)}|${board.version}|${koKey}|${cardKey}|${step1Key}|${activeBuffSig}`;
 
@@ -1579,8 +1593,10 @@ function buildRenderState() {
   }
 
   // Split-key cache #2: hoverPreview (includes turn, intents identity + denied mask, and hoverPos)
+  // Never show a fake legal ghost-stone preview when FREE STONE: 0 and no targeting card is selected!
   let preview = null;
-  if (app.hoverPos) {
+  const canPreviewStone = Boolean(activeCard) || combat.freeStones > 0 || app.screen === 'tutorial';
+  if (app.hoverPos && canPreviewStone) {
     let deniedMask = '';
     for (let i = 0; i < combat.intents.length; i++) {
       deniedMask += combat.intents[i].denied ? '1' : '0';
