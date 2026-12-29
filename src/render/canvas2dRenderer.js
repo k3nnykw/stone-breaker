@@ -3067,8 +3067,9 @@ export class Canvas2DRenderer {
         (o) => !(r <= o.left - 4 || l >= o.right + 4 || bot <= o.top - 4 || top >= o.bottom + 4)
       );
 
-      const ordered = particles.toasts.slice().sort((a, b) => a.y - b.y);
-      for (const toast of ordered) {
+      const regularToasts = particles.toasts.filter(t => !t.banner).sort((a, b) => a.y - b.y);
+      const bannerToasts = particles.toasts.filter(t => t.banner);
+      for (const toast of regularToasts) {
         const u = toast.life / toast.dur;
         const alpha = u < 0.15 ? u / 0.15 : Math.max(0, 1 - (u - 0.6) / 0.4);
         if (alpha <= 0.01) continue;
@@ -3123,6 +3124,88 @@ export class Canvas2DRenderer {
         ctx.textBaseline = 'middle';
         ctx.fillStyle = toast.color;
         ctx.fillText(toast.text, cx, cy + 0.5, pillW - padX);
+        ctx.restore();
+      }
+
+      // Prominent center-screen sculpted royal announcement banner (pop-in -> hold -> smooth fade!)
+      for (const toast of bannerToasts) {
+        const u = toast.life / toast.dur;
+        const alpha = u < 0.10 ? u / 0.10 : (u > 0.72 ? Math.max(0, 1 - (u - 0.72) / 0.28) : 1);
+        if (alpha <= 0.01) continue;
+        const popScale = u < 0.12 ? (0.88 + 0.12 * (u / 0.12)) : 1.0;
+
+        ctx.save();
+        const cx = geom?.centerX ?? (this.cssW * 0.5);
+        const cy = geom?.centerY ?? (this.cssH * 0.45);
+        ctx.translate(cx, cy);
+        ctx.scale(popScale, popScale);
+        ctx.globalAlpha = alpha;
+
+        const fontSize = this.cssW < 640 ? 16 : 20;
+        ctx.font = `900 ${fontSize}px "Cinzel", Georgia, serif`;
+        const textW = ctx.measureText(toast.text).width;
+        const bPadX = 34;
+        const bH = this.cssW < 640 ? 44 : 52;
+        const maxBW = Math.max(220, (maxX - minX) - 16);
+        const bW = Math.min(maxBW, Math.max(280, textW + bPadX * 2));
+        const halfW = bW * 0.5;
+        const halfH = bH * 0.5;
+        const pt = 18;
+
+        const traceBanner = (hw, hh, tip, dy = 0) => {
+          ctx.beginPath();
+          ctx.moveTo(-hw + tip, -hh + dy);
+          ctx.lineTo(hw - tip, -hh + dy);
+          ctx.lineTo(hw, dy);
+          ctx.lineTo(hw - tip, hh + dy);
+          ctx.lineTo(-hw + tip, hh + dy);
+          ctx.lineTo(-hw, dy);
+          ctx.closePath();
+        };
+
+        // Grounded dark drop shadow (zero shadowBlur!)
+        traceBanner(halfW + 4, halfH + 4, pt + 2, 5);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+        ctx.fill();
+
+        // Rich obsidian vertical gradient plate
+        const bgGrad = ctx.createLinearGradient(0, -halfH, 0, halfH);
+        bgGrad.addColorStop(0, 'rgba(22, 28, 38, 0.96)');
+        bgGrad.addColorStop(0.5, 'rgba(10, 14, 22, 0.98)');
+        bgGrad.addColorStop(1, 'rgba(16, 20, 28, 0.96)');
+        traceBanner(halfW, halfH, pt);
+        ctx.fillStyle = bgGrad;
+        ctx.fill();
+
+        // Outer metallic accent border + crisp inner bronze fillet
+        ctx.strokeStyle = toast.color;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        traceBanner(halfW - 4, halfH - 4, Math.max(10, pt - 3));
+        ctx.strokeStyle = 'rgba(255, 240, 198, 0.35)';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+
+        // Left & right glowing diamond end-studs
+        ctx.fillStyle = toast.color;
+        for (const sx of [-1, 1]) {
+          const dx = sx * (halfW - pt * 0.62);
+          ctx.beginPath();
+          ctx.moveTo(dx, -4.5);
+          ctx.lineTo(dx + 4.5, 0);
+          ctx.lineTo(dx, 4.5);
+          ctx.lineTo(dx - 4.5, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // High-contrast shadowed display title
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+        ctx.fillText(toast.text, 0, 2.0, bW - bPadX * 1.4);
+        ctx.fillStyle = toast.color;
+        ctx.fillText(toast.text, 0, 0.5, bW - bPadX * 1.4);
         ctx.restore();
       }
     }

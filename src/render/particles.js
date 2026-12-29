@@ -286,12 +286,18 @@ export class ParticleSystem {
     this.addToast(cx, cy, `TWO-EYE ERUPTION! −${dmg} ♥`, '#ff5268');
   }
 
-  addToast(x, y, text, color = '#ffe599', dur = 1150) {
+  addToast(x, y, text, color = '#ffe599', dur = 1150, banner = false) {
+    if (banner) {
+      // Replace any previous center banner so announcements stay clean & legible
+      this.toasts = this.toasts.filter(t => !t.banner);
+      this.toasts.push({ x, y, text, color, life: 0, dur, banner: true });
+      return;
+    }
     const STACK_STEP = 32;
     const NEAR_X = 220;
     const MAX_NEARBY = 4;
 
-    const nearby = this.toasts.filter(t => Math.abs(t.x - x) < NEAR_X);
+    const nearby = this.toasts.filter(t => !t.banner && Math.abs(t.x - x) < NEAR_X);
     while (nearby.length >= MAX_NEARBY) {
       const oldest = nearby.shift();
       const idx = this.toasts.indexOf(oldest);
@@ -307,9 +313,9 @@ export class ParticleSystem {
       }
     }
 
-    this.toasts.push({ x, y, text, color, life: 0, dur });
+    this.toasts.push({ x, y, text, color, life: 0, dur, banner: false });
 
-    const allNear = this.toasts.filter(t => Math.abs(t.x - x) < NEAR_X).sort((a, b) => b.y - a.y);
+    const allNear = this.toasts.filter(t => !t.banner && Math.abs(t.x - x) < NEAR_X).sort((a, b) => b.y - a.y);
     for (let i = 1; i < allNear.length; i++) {
       if (allNear[i - 1].y - allNear[i].y < STACK_STEP) {
         allNear[i].y = allNear[i - 1].y - STACK_STEP;
@@ -379,7 +385,7 @@ export class ParticleSystem {
     for (let i = this.toasts.length - 1; i >= 0; i--) {
       const t = this.toasts[i];
       t.life += dtMs;
-      t.y -= 26 * dt;
+      if (!t.banner) t.y -= 26 * dt;
       if (t.life >= t.dur) this.toasts.splice(i, 1);
     }
   }

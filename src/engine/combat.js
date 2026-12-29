@@ -1342,7 +1342,7 @@ export class CombatState {
       senteStunnedGroupId: this.senteStunnedGroupId,
     });
     if (enemyRes.adaptedCount > 0) {
-      this.emit('toast', { text: 'BLACK ADAPTS! (1 SENTE STUN / TURN)', color: '#ffb870', dur: 2000 });
+      this.emit('toast', { text: 'BLACK ADAPTS! (1 SENTE STUN / TURN)', color: '#ffb870', dur: 2200, banner: true });
     }
 
     // Clear feedback banner whenever Black cannot place any stone during Enemy Phase
@@ -1383,7 +1383,7 @@ export class CombatState {
           skipColor = '#9ef3ff';
         }
       }
-      this.emit('toast', { text: skipMsg, color: skipColor, dur: 2200 });
+      this.emit('toast', { text: skipMsg, color: skipColor, dur: 2300, banner: true });
     }
 
     if (enemyRes.snapbackMirrorConsumed) {
