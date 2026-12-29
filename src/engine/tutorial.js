@@ -22,7 +22,7 @@ function buildBoardFromCoords(blackList, whiteList) {
   return b;
 }
 
-const TUTORIAL_STEPS = [
+export const TUTORIAL_STEPS = [
   {
     id: '1A', lesson: 1, title: 'Lesson 1 of 4 · Liberties & Capture',
     kind: 'place',
@@ -58,7 +58,7 @@ const TUTORIAL_STEPS = [
     kind: 'place',
     spotlights: [parseCoord('C5')],
     autoEndTurnAfter: true,
-    prompt: "Each red rune is where a Black group will play next. Play C5 (Sente Denial) to cancel that group's move this turn!",
+    prompt: "Red runes show Black's next move. Play C5 (Sente Denial) to cancel that group's turn!",
     nudge: 'Play directly on the crimson rune at C5 so that Black group skips its turn!',
     buildCombat() {
       const board = buildBoardFromCoords(
@@ -81,7 +81,7 @@ const TUTORIAL_STEPS = [
     kind: 'place',
     keepBoard: true,
     spotlights: [parseCoord('I9')],
-    prompt: 'Blocked! The left group skipped its turn while the unblocked Crawler moved to I7. Tap I9 to capture it!',
+    prompt: 'Blocked! The left group skipped while the unblocked Crawler advanced to I7. Capture at I9!',
     nudge: 'Tap the glowing top-right corner I9 to capture the trapped Crawler!',
   },
   {

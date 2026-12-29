@@ -28,7 +28,10 @@
     <header id="top-bar" class="top-bar hidden">
       <div class="top-left">
         <div id="hud-hearts" class="hud-pill hearts-pill" aria-label="Hearts"></div>
-        <div id="hud-gold" class="hud-pill gold-pill" aria-label="Gold"></div>
+        <div class="top-left-row2">
+          <div id="hud-gold" class="hud-pill gold-pill" aria-label="Gold"></div>
+          <span id="hud-dan-chip" class="dan-chip hidden" title="Dan Challenge (10 kyu+)">DAN</span>
+        </div>
       </div>
       <div id="hud-charms" class="charms-strip" aria-label="Go Charms"></div>
       <div class="top-right">
@@ -69,8 +72,8 @@
       <div class="right-top-controls">
         <button id="btn-assist" class="rail-btn assist-tab">ASSIST: ON</button>
         <div class="pile-row">
-          <button id="btn-deck" class="rail-btn small-btn">DECK (<span id="deck-count">0</span>)</button>
-          <button id="btn-discard" class="rail-btn small-btn">DISCARD (<span id="discard-count">0</span>)</button>
+          <button id="btn-deck" class="rail-btn small-btn pile-btn"><span class="pile-label">DECK</span><strong id="deck-count" class="pile-num">0</strong></button>
+          <button id="btn-discard" class="rail-btn small-btn pile-btn"><span class="pile-label">DISCARD</span><strong id="discard-count" class="pile-num">0</strong></button>
         </div>
         <div class="sub-action-row">
           <button id="btn-undo" class="rail-btn small-btn accent-btn hidden">UNDO (1)</button>
@@ -87,6 +90,7 @@
 
     <!-- Portrait Compact Status Strip (60px above card tray when H > W) -->
     <div id="portrait-strip" class="portrait-strip hidden">
+      <div id="p-inspect-banner" class="p-inspect-banner hidden" role="button" tabindex="0" aria-label="Black Stone Inspect"></div>
       <div class="strip-group strip-left">
         <span class="strip-badge bowl-strip-badge" id="p-bowl" title="Active Enchanted Go Bowl"></span>
         <span class="strip-badge" id="p-free-stone"><img class="strip-icon" src="./assets/ui/stone_white_3d.webp" alt="" draggable="false" /><span>1</span></span>
@@ -106,7 +110,7 @@
       </div>
     </div>
 
-    <!-- Bottom Magic Card Hand Tray (196px standard / 182px compact) -->
+    <!-- Bottom Magic Card Hand Tray (220px standard / 200px compact) -->
     <section id="card-tray" class="card-tray hidden" aria-label="Magic Card Hand"></section>
 
     <!-- Tutorial Mentor HUD (Zero Walls of Text, Non-Occluding) -->

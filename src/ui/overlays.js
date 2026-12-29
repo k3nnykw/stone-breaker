@@ -6,6 +6,7 @@
  */
 
 import { BOWLS, CARDS, CHARMS, cardCost } from '../engine/content.js';
+import { createSubRng, normalizeSeedCode } from '../engine/runManager.js';
 
 function fourColGridStyle() {
   const cols = (typeof window !== 'undefined' && (window.innerHeight > window.innerWidth || window.innerWidth < 920)) ? 2 : 4;
@@ -50,35 +51,64 @@ export function renderTitleScreen(container, { meta, savedRun, onTutorial, onCon
   container.querySelector('#btn-continue')?.addEventListener('click', onContinue);
 }
 
-export function renderBowlPicker(container, { selectedBowlId = 'kaya', difficulty = 'standard', onSelect, onDifficultyChange, onStart, onBack }) {
+export function renderBowlPicker(container, {
+  selectedBowlId = 'kaya',
+  difficulty = 'standard',
+  meta = null,
+  seedCode = '',
+  onSelect,
+  onDifficultyChange,
+  onSeedChange,
+  onSeedReroll,
+  onStart,
+  onBack,
+}) {
   let active = selectedBowlId;
   let diff = difficulty === 'dan' ? 'dan' : 'standard';
+  let curSeed = String(seedCode || '').toUpperCase().slice(0, 4);
+  const medals = meta?.bowlMedals || {};
+
   const draw = () => {
     const isDan = diff === 'dan';
-    const cardsHtml = Object.values(BOWLS).map(b => `
-      <div class="bowl-card ${b.id === active ? 'selected' : ''}" data-bowl="${b.id}">
-        <div class="bowl-art-frame" style="--bowl-accent:${b.accent};">
-          <img class="bowl-art-img" src="./assets/bowls/${b.id}.webp" alt="${b.name}" draggable="false" />
+    const cardsHtml = Object.values(BOWLS).map(b => {
+      const m = medals[b.id] || {};
+      const stdBadge = m.standard
+        ? `<span class="medal-badge std" title="Standard Cleared${m.bestTurns ? ` · Best ${m.bestTurns}T` : ''}">★ STD${m.bestTurns ? ` ${m.bestTurns}T` : ''}</span>`
+        : `<span class="medal-badge unearned">☆ STD</span>`;
+      const danBadge = m.dan
+        ? `<span class="medal-badge dan" title="Dan Challenge Cleared">◆ DAN</span>`
+        : `<span class="medal-badge unearned">◇ DAN</span>`;
+      return `
+        <div class="bowl-card ${b.id === active ? 'selected' : ''}" data-bowl="${b.id}">
+          <div class="bowl-art-frame" style="--bowl-accent:${b.accent};">
+            <img class="bowl-art-img" src="./assets/bowls/${b.id}.webp" alt="${b.name}" draggable="false" />
+          </div>
+          <div class="bowl-name">${b.name}</div>
+          <div class="bowl-medals">${stdBadge}${danBadge}</div>
+          <div class="bowl-tag">${b.tag}</div>
+          <div class="bowl-desc">${b.desc}</div>
         </div>
-        <div class="bowl-name">${b.name}</div>
-        <div class="bowl-tag">${b.tag}</div>
-        <div class="bowl-desc">${b.desc}</div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
 
     const subText = isDan
-      ? 'Dan Challenge (10 kyu+): −1 Max ♥, extra enemy reinforcements, fewer starting White stones, and Black always plays Tenuki (never skips from Sente Denial)!'
-      : 'Every Go Bowl brings its own realm, weather, and signature starter deck! Switch to Dan Challenge below for a 10 kyu+ test.';
+      ? 'Dan Challenge (10 kyu+): −1 Max ♥, extra enemy reinforcements, fewer starting White stones, and Black always plays Tenuki!'
+      : 'Every Go Bowl brings its own realm, weather, and signature starter deck! Share a 4-letter Seed to race the exact same dungeon.';
 
     container.innerHTML = `
-      <div class="panel">
+      <div class="panel bowl-picker">
         <h2 class="panel-title">CHOOSE YOUR ENCHANTED GO BOWL</h2>
         <p class="panel-sub">${subText}</p>
         <div class="bowls-grid">${cardsHtml}</div>
         <div class="cta-row">
           <button id="btn-bowl-back" class="btn">BACK</button>
-          <button id="btn-bowl-diff" class="btn ${isDan ? 'danger' : 'cyan'}" title="Toggle Standard vs Dan Challenge (10 kyu+)">${isDan ? 'DAN CHALLENGE (10 KYU+)' : 'MODE: STANDARD'}</button>
-          <button id="btn-bowl-start" class="btn primary">BEGIN RUN · ${BOWLS[active].name.toUpperCase()}</button>
+          <button id="btn-bowl-diff" class="btn ${isDan ? 'danger' : 'cyan'}" title="Toggle Standard vs Dan Challenge (10 kyu+)">${isDan ? 'DAN CHALLENGE' : 'MODE: STANDARD'}</button>
+          <div class="seed-box" title="Shared Cruise Seed (1–4 characters)">
+            <span class="seed-label">SEED</span>
+            <input id="bowl-seed-input" class="seed-input" type="text" maxlength="4" value="${curSeed}" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Run Seed Code" />
+            <button id="btn-seed-reroll" class="seed-reroll-btn" type="button" title="Randomize Seed" aria-label="Randomize Seed">↻</button>
+          </div>
+          <button id="btn-bowl-start" class="btn primary">BEGIN RUN</button>
         </div>
       </div>
     `;
@@ -95,7 +125,21 @@ export function renderBowlPicker(container, { selectedBowlId = 'kaya', difficult
       if (onDifficultyChange) onDifficultyChange(diff);
       draw();
     };
-    container.querySelector('#btn-bowl-start').onclick = () => onStart(active, diff);
+    const seedInput = container.querySelector('#bowl-seed-input');
+    seedInput?.addEventListener('input', () => {
+      const cleaned = normalizeSeedCode(seedInput.value);
+      if (seedInput.value !== cleaned) seedInput.value = cleaned;
+      curSeed = cleaned;
+      if (onSeedChange) onSeedChange(curSeed);
+    });
+    container.querySelector('#btn-seed-reroll')?.addEventListener('click', () => {
+      const next = onSeedReroll ? onSeedReroll() : '';
+      if (next) {
+        curSeed = next;
+        if (seedInput) seedInput.value = curSeed;
+      }
+    });
+    container.querySelector('#btn-bowl-start').onclick = () => onStart(active, diff, curSeed);
   };
   draw();
 }
@@ -258,14 +302,31 @@ export function renderMeditationShrine(container, { run, activeAct = run.act, on
   container.querySelector('#btn-shrine-skip').onclick = onLeave;
 }
 
-export function renderCardPickerModal(container, { title, subtitle, deck, filterFn, onPick, onCancel }) {
+export function renderCardPickerModal(container, { title, subtitle, deck, filterFn, showUpgradePreview = false, onPick, onCancel }) {
   const items = deck.map((ci, idx) => ({ ci, idx })).filter(x => !filterFn || filterFn(x.ci));
   const cardsHtml = items.map(({ ci, idx }) => {
     const def = CARDS[ci.cardId];
+    let diffHtml = '';
+    if (showUpgradePreview && !ci.upgraded) {
+      const chips = [];
+      if (def.upgradedCost !== def.cost) {
+        chips.push(`<span class="diff-chip gold">COST ${def.cost} → ${def.upgradedCost}</span>`);
+      }
+      if (def.exhaust && def.id === 'shatter_eye') {
+        chips.push(`<span class="diff-chip">REMOVES EXHAUST</span>`);
+      }
+      const descChanged = def.upDesc !== def.desc;
+      diffHtml = `
+        <div class="upgrade-diff-strip">
+          ${chips.length ? `<div class="upgrade-diff-badges">${chips.join('')}</div>` : ''}
+          ${descChanged ? `<div class="upgrade-diff-text">(+) ${def.upDesc}</div>` : (!chips.length ? `<div class="upgrade-diff-text">Upgrades to ${def.name}+</div>` : '')}
+        </div>
+      `;
+    }
     return `
       <div class="draft-card-slot picker-card-slot${ci.upgraded ? ' upgraded' : ''}" data-deck-idx="${idx}" role="button" tabindex="0">
         ${renderSculptedCardHtml(ci)}
-        <div class="draft-meta-pill">${def.rarity} · ${def.archetype}</div>
+        ${diffHtml || `<div class="draft-meta-pill">${def.rarity} · ${def.archetype}</div>`}
       </div>
     `;
   }).join('');
@@ -294,17 +355,22 @@ const EVENT_EMBLEMS = {
   tsumego_slab: './assets/boards/act1_moss.webp',
   cracked_goke: './assets/bowls/porcelain.webp',
   traveling_9dan: './assets/ui/mentor_carver.webp',
+  obsidian_forge: './assets/bowls/obsidian.webp',
+  relic_peddler: './assets/charms/lantern_clarity.webp',
 };
 
 /**
  * Builds a lush, tactile interactive carved-stone 5x5 corner Go board SVG diagram
- * using our painted mossy stone slab texture + R10-certified 3D Go stones + pulsing candidate spots!
+ * using our painted stone slab texture + R10-certified 3D Go stones + pulsing candidate spots!
  */
 function buildTsumegoDiagramSvg(tb) {
   const S = 350;
   const padL = 66, padT = 60, step = 56;
   const gx = (c) => padL + c * step;
   const gy = (r) => padT + r * step;
+  const slabTex = tb.act === 3
+    ? './assets/boards/act3_obsidian.webp'
+    : (tb.act === 2 ? './assets/boards/act2_crystal.webp' : './assets/boards/act1_moss.webp');
 
   let gridSvg = '';
   // Etched 5x5 corner Go grid lines with generous outer carved margin so coords NEVER touch stones!
@@ -360,7 +426,7 @@ function buildTsumegoDiagramSvg(tb) {
           <clipPath id="tsSlabClip"><rect x="10" y="10" width="${S - 20}" height="${S - 20}" rx="12"/></clipPath>
         </defs>
         <rect x="6" y="6" width="${S - 12}" height="${S - 12}" rx="14" fill="#3a2c1c" stroke="#e2b45a" stroke-width="3"/>
-        <image href="./assets/boards/act1_moss.webp" x="10" y="10" width="${S - 20}" height="${S - 20}" preserveAspectRatio="xMidYMid slice" clip-path="url(#tsSlabClip)"/>
+        <image href="${slabTex}" x="10" y="10" width="${S - 20}" height="${S - 20}" preserveAspectRatio="xMidYMid slice" clip-path="url(#tsSlabClip)"/>
         <rect x="10" y="10" width="${S - 20}" height="${S - 20}" rx="12" fill="rgba(14, 18, 14, 0.24)" stroke="rgba(116, 240, 198, 0.42)" stroke-width="1.8"/>
         ${gridSvg}
         ${stonesSvg}
@@ -370,7 +436,16 @@ function buildTsumegoDiagramSvg(tb) {
   `;
 }
 
-export function renderMysteryEvent(container, { event, run, onResolve }) {
+export function renderMysteryEvent(container, {
+  event,
+  run,
+  tsumegoPuzzle = null,
+  tsumegoTier = 'normal',
+  canStepUp = false,
+  peddlerScroll = null,
+  onStepUp = null,
+  onResolve,
+}) {
   const emblemSrc = EVENT_EMBLEMS[event.id] || './assets/charms/carvers_chisel.webp';
   const emblemHtml = `
     <div class="grad-emblem-wrap">
@@ -378,35 +453,56 @@ export function renderMysteryEvent(container, { event, run, onResolve }) {
     </div>
   `;
 
-  if (event.id === 'tsumego_slab' && event.tsumegoBoard) {
-    const btns = event.quizChoices.map((ch, idx) => `
-      <button class="btn cyan" data-quiz="${idx}">${ch.label}</button>
+  if (event.id === 'tsumego_slab' && (tsumegoPuzzle || event.tsumegoBoard)) {
+    const puzzle = tsumegoPuzzle || event.tsumegoBoard;
+    const isHardOrAct3 = tsumegoTier === 'hard' || puzzle.act >= 3;
+    const tierLabel = tsumegoTier === 'hard'
+      ? 'ACT III · HARD (+CHARM)'
+      : (puzzle.act === 3 ? 'ACT III · 10 KYU (+CHARM)' : (puzzle.act === 2 ? 'ACT II · 12 KYU' : 'ACT I · 15 KYU'));
+    const rewardText = isHardOrAct3
+      ? 'Solve correctly for <strong>+1 Rare Card</strong> &amp; <strong>+1 Go Charm</strong>. A wrong move costs <strong>−1 Heart</strong> (non-lethal).'
+      : 'Solve correctly for <strong>+1 Rare Card</strong> (or Step Up to a Hard Act III puzzle for <strong>+1 Go Charm</strong> too!). Wrong move: <strong>−1 Heart</strong> (non-lethal).';
+    // Deterministically permute button order per (seed, floor, puzzleId) so the answer is never spoiled by slot index!
+    const btnOrder = puzzle.candidates.map((ch, origIdx) => ({ ch, origIdx }));
+    const optRng = createSubRng(run?.seed ?? 1, 'tsumego_opts', puzzle.id, run?.currentFloor ?? 0);
+    for (let i = btnOrder.length - 1; i > 0; i--) {
+      const j = Math.floor(optRng() * (i + 1));
+      [btnOrder[i], btnOrder[j]] = [btnOrder[j], btnOrder[i]];
+    }
+    const btns = btnOrder.map(({ ch, origIdx }) => `
+      <button class="btn cyan" data-quiz="${origIdx}">${ch.label}</button>
     `).join('');
     container.innerHTML = `
       <div class="panel tsumego-panel">
-        <h2 class="panel-title">${event.title}</h2>
-        <p class="panel-sub tsumego-lead">${event.text}</p>
+        <h2 class="panel-title">${event.title} · ${puzzle.name.toUpperCase()}</h2>
+        <p class="panel-sub tsumego-lead">${puzzle.prompt || event.text}</p>
         <div class="tsumego-layout">
-          ${buildTsumegoDiagramSvg(event.tsumegoBoard)}
+          ${buildTsumegoDiagramSvg(puzzle)}
           <div class="tsumego-side">
             <div class="pillar-box tsumego-prompt-box">
-              <strong>1-Move Life &amp; Death · White to Play</strong>
-              ${event.quizQuestion}
+              <div class="tsumego-tier-row">
+                <strong>1-Move Life &amp; Death · White to Play</strong>
+                <span class="tsumego-tier-pill${isHardOrAct3 ? ' hard' : ''}">${tierLabel}</span>
+              </div>
+              Tap a glowing intersection on the slab (or choose below) to kill Black’s corner group!
               <div class="tsumego-legend">
                 <span><img src="./assets/ui/stone_white_3d.webp" alt="" /> You (White)</span>
                 <span><img src="./assets/ui/stone_black_3d.webp" alt="" /> Corner Group (Black)</span>
               </div>
-              <p class="tsumego-reward-hint">Solve correctly for <strong>+1 Random Rare Card</strong> &amp; <strong>+1 Random Go Charm</strong>. A wrong move costs <strong>−1 Heart</strong>.</p>
+              <p class="tsumego-reward-hint">${rewardText}</p>
             </div>
             <div class="cta-row tsumego-cta-row">${btns}</div>
-            <div class="cta-row tsumego-skip-row"><button class="btn" id="btn-ev-skip">Walk Away Safely</button></div>
+            <div class="cta-row tsumego-skip-row">
+              ${canStepUp ? `<button class="btn primary" id="btn-tsumego-stepup">STEP UP: HARD (+CHARM)</button>` : ''}
+              <button class="btn" id="btn-ev-skip">Walk Away Safely</button>
+            </div>
           </div>
         </div>
       </div>
     `;
     const fireChoice = (idx) => {
-      const ch = event.quizChoices[idx];
-      if (ch) onResolve({ action: 'tsumego', correct: ch.correct });
+      const ch = puzzle.candidates[idx];
+      if (ch) onResolve({ action: 'tsumego', correct: ch.correct, puzzle, tier: tsumegoTier });
     };
     container.querySelectorAll('[data-quiz]').forEach(el => {
       el.addEventListener('click', () => fireChoice(Number(el.dataset.quiz)));
@@ -419,25 +515,80 @@ export function renderMysteryEvent(container, { event, run, onResolve }) {
         });
       }
     });
+    container.querySelector('#btn-tsumego-stepup')?.addEventListener('click', () => {
+      if (onStepUp) onStepUp();
+    });
     container.querySelector('#btn-ev-skip').onclick = () => onResolve({ action: 'leave' });
   } else if (event.id === 'cracked_goke') {
+    const hasUpgradable = run.deck.some(c => !c.upgraded);
+    const canTrade = run.maxHearts > 2 && hasUpgradable;
+    const canMend = run.gold >= 40 && run.maxHearts < 7;
     container.innerHTML = `
       <div class="panel event-rich-panel">
         ${emblemHtml}
         <h2 class="panel-title">${event.title}</h2>
         <p class="panel-sub">${event.text}</p>
-        <div class="pillar-box" style="max-width:560px;margin:0 auto 14px;text-align:center;">
+        <div class="pillar-box" style="max-width:580px;margin:0 auto 14px;text-align:center;">
           <strong>Kintsugi Forge Offering</strong>
-          Current Vitality: <strong>${run.hearts}/${run.maxHearts}</strong> <img class="inline-heart-img" src="./assets/ui/heart_full.webp" alt="Hearts" /> · Trading −1 Max Heart permanently upgrades 2 cards in your deck to (+).
+          Vitality: <b>${run.hearts}/${run.maxHearts}</b> <img class="inline-heart-img" src="./assets/ui/heart_full.webp" alt="Hearts" /> · Gold: <b>${run.gold}g</b>. Sacrifice vitality to sharpen two scrolls, mend the bowl in gold, or salvage its shards:
         </div>
         <div class="cta-row">
-          <button class="btn primary" id="btn-ev-trade" ${run.maxHearts <= 2 ? 'disabled' : ''}>Trade −1 Max Heart → Upgrade 2 Cards</button>
-          <button class="btn" id="btn-ev-leave">Leave It Untouched</button>
+          <button class="btn primary" id="btn-ev-trade" ${canTrade ? '' : 'disabled'}>−1 Max ♥ → Upgrade 2 Cards (+)</button>
+          <button class="btn cyan" id="btn-ev-mend" ${canMend ? '' : 'disabled'}>40g → Mend Bowl (+1 Max ♥)</button>
+          <button class="btn" id="btn-ev-leave">Salvage Shards (+20g)</button>
         </div>
       </div>
     `;
     container.querySelector('#btn-ev-trade').onclick = () => onResolve({ action: 'cracked_goke_trade' });
-    container.querySelector('#btn-ev-leave').onclick = () => onResolve({ action: 'leave' });
+    container.querySelector('#btn-ev-mend').onclick = () => onResolve({ action: 'cracked_goke_mend' });
+    container.querySelector('#btn-ev-leave').onclick = () => onResolve({ action: 'cracked_goke_salvage' });
+  } else if (event.id === 'obsidian_forge') {
+    const canBlood = run.hearts > 1;
+    const hasUpgradable = run.deck.some(c => !c.upgraded);
+    const canGoldUpgrade = run.gold >= 60 && hasUpgradable;
+    container.innerHTML = `
+      <div class="panel event-rich-panel">
+        ${emblemHtml}
+        <h2 class="panel-title">${event.title}</h2>
+        <p class="panel-sub">${event.text}</p>
+        <div class="pillar-box" style="max-width:580px;margin:0 auto 14px;text-align:center;">
+          <strong>Molten Basalt Crucible</strong>
+          Vitality: <b>${run.hearts}/${run.maxHearts}</b> <img class="inline-heart-img" src="./assets/ui/heart_full.webp" alt="Hearts" /> · Gold: <b>${run.gold}g</b>. Choose one crucible bargain:
+        </div>
+        <div class="cta-row">
+          <button class="btn danger" id="btn-forge-blood" ${canBlood ? '' : 'disabled'}>−1 ♥ → Forged Rare+ Card</button>
+          <button class="btn primary" id="btn-forge-gold" ${canGoldUpgrade ? '' : 'disabled'}>60g → Upgrade a Card (+)</button>
+          <button class="btn" id="btn-forge-leave">Salvage +20g &amp; Leave</button>
+        </div>
+      </div>
+    `;
+    container.querySelector('#btn-forge-blood').onclick = () => onResolve({ action: 'forge_blood' });
+    container.querySelector('#btn-forge-gold').onclick = () => onResolve({ action: 'forge_upgrade' });
+    container.querySelector('#btn-forge-leave').onclick = () => onResolve({ action: 'forge_salvage' });
+  } else if (event.id === 'relic_peddler') {
+    const canBuyCharm = run.gold >= 45;
+    const hasCharmsLeft = run.availableCharms.length > 0;
+    const scrollDef = CARDS[peddlerScroll] || CARDS.forked_atari;
+    const needsHeal = run.hearts < run.maxHearts;
+    container.innerHTML = `
+      <div class="panel event-rich-panel">
+        ${emblemHtml}
+        <h2 class="panel-title">${event.title}</h2>
+        <p class="panel-sub">${event.text}</p>
+        <div class="pillar-box" style="max-width:600px;margin:0 auto 14px;text-align:center;">
+          <strong>Lantern Peddler's Pack</strong>
+          Gold: <b>${run.gold}g</b> · Highlighted Scroll: <b>${scrollDef.name}+</b> — ${scrollDef.upDesc}
+        </div>
+        <div class="cta-row">
+          <button class="btn primary" id="btn-peddler-charm" ${canBuyCharm ? '' : 'disabled'}>45g → ${hasCharmsLeft ? 'Go Charm' : 'Forged Rare+ Card'}</button>
+          <button class="btn cyan" id="btn-peddler-scroll">Claim ${scrollDef.name}+</button>
+          <button class="btn" id="btn-peddler-rest">${needsHeal ? 'Rest &amp; Heal +2 ♥' : 'Rest (+20g)'}</button>
+        </div>
+      </div>
+    `;
+    container.querySelector('#btn-peddler-charm').onclick = () => onResolve({ action: 'peddler_charm' });
+    container.querySelector('#btn-peddler-scroll').onclick = () => onResolve({ action: 'peddler_scroll', cardId: scrollDef.id });
+    container.querySelector('#btn-peddler-rest').onclick = () => onResolve({ action: 'peddler_rest' });
   } else {
     container.innerHTML = `
       <div class="panel event-rich-panel">
@@ -511,6 +662,8 @@ export function renderSettingsModal(container, { meta, inRun, forceMaster, rende
 }
 
 export function renderRunEnd(container, { won, run, onNewRun, onTitle }) {
+  const modeLabel = run.difficulty === 'dan' ? 'Dan Challenge' : 'Standard';
+  const seedBadge = run.seedCode ? ` · Seed: ${run.seedCode}` : '';
   container.innerHTML = `
     <div class="panel title-hero">
       <div class="grad-emblem-wrap">
@@ -519,8 +672,8 @@ export function renderRunEnd(container, { won, run, onNewRun, onTitle }) {
       <h1 class="panel-title" style="color:${won ? '#ffe27a' : '#ff6c78'};">${won ? 'SOVEREIGN SHATTERED!' : 'DESCENT ENDED'}</h1>
       <p class="panel-sub">${won ? 'You conquered all 12 floors and broke the Obsidian Sanctum using Pure Go Liberties!' : `Fell on Floor ${Math.max(1, run.currentFloor)} / 12 — sharpen your Sente and descend again!`}</p>
       <div class="pillars-grid" style="${fourColGridStyle()}">
-        <div class="pillar-box"><strong>Enchanted Bowl</strong>${BOWLS[run.bowlId].name}</div>
-        <div class="pillar-box"><strong>Floors Cleared</strong>${run.stats.floorsCleared} / 12</div>
+        <div class="pillar-box"><strong>Bowl &amp; Mode</strong>${BOWLS[run.bowlId].name} (${modeLabel}${seedBadge})</div>
+        <div class="pillar-box"><strong>Floors &amp; Turns</strong>${run.stats.floorsCleared} / 12 · ${run.stats.totalTurns} Turns · ${run.hearts}/${run.maxHearts} ♥</div>
         <div class="pillar-box"><strong>Stones Captured</strong>${run.stats.totalCaptures} (Best: ×${run.stats.bestSingleCapture})</div>
         <div class="pillar-box"><strong>Sente Denials</strong>${run.stats.totalSente}</div>
       </div>

@@ -275,6 +275,7 @@ export class GoBoard {
     this.meta.delete(k);
     this.voidSparks.delete(k);
     this.version++;
+    this.clearKo();
   }
 
   clearKo(color = null) {
@@ -1031,7 +1032,7 @@ export function applySenteDenial(intents, r, c) {
   return { denied: deniedIntents.length > 0, deniedIntents, deniedCount: deniedIntents.length };
 }
 
-function findFallbackLiberty(board, grp) {
+export function findFallbackLiberty(board, grp) {
   const legalLibs = [...grp.liberties]
     .map(parseKey)
     .sort(cmpPos)
@@ -1195,4 +1196,173 @@ export function evaluateTwoEyeEruptions(board, isBoss = false) {
     eruptionCount: eruptingGroups.length,
     damage: eruptingGroups.length * dmgPerGroup,
   };
+}
+
+/**
+ * Go-Legal, Delta-Safe Boss Phase 2 Enrage (runs inside startTurn() after tickStatuses()
+ * and before planEnemyIntents(), 1:1 mirrored in sim/engine.py).
+ * Enforces coordinate-set Delta-Safe Fairness Guard (Anchor-Stone safe, zero new White Atari,
+ * zero 0-liberty Black groups, and postEyeKeys ⊆ preEyeKeys).
+ */
+export function applyBossPhase2Enrage(board, bossId) {
+  if (!bossId) return { triggered: false };
+  const crown = board.getGroups(BLACK).find(g => g.hasCrown);
+  if (!crown) return { triggered: false };
+  if ([...crown.stones].some(sk => (board.meta.get(sk)?.stunnedTurns || 0) > 0)) {
+    return { triggered: false };
+  }
+
+  const preWhiteZeroStones = new Set();
+  const preWhiteAtariStones = new Set();
+  for (const wg of board.getGroups(WHITE)) {
+    if (wg.liberties.size === 0) {
+      for (const sk of wg.stones) preWhiteZeroStones.add(sk);
+    } else if (wg.liberties.size === 1) {
+      for (const sk of wg.stones) preWhiteAtariStones.add(sk);
+    }
+  }
+  const preEyeKeys = new Set();
+  const preLivingStones = new Set();
+  for (const bg of board.getGroups(BLACK)) {
+    const eyes = board.trueEyesOfGroup(bg);
+    for (const [er, ec] of eyes) preEyeKeys.add(keyOf(er, ec));
+    if (eyes.length >= 2) {
+      for (const sk of bg.stones) preLivingStones.add(sk);
+    }
+  }
+
+  const cmpKey = (a, b) => {
+    for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i];
+    return 0;
+  };
+
+  const passesFairnessGuard = (sim) => {
+    for (const wg of sim.getGroups(WHITE)) {
+      if (wg.liberties.size === 0) {
+        if (![...wg.stones].every(sk => preWhiteZeroStones.has(sk))) return false;
+      } else if (wg.liberties.size === 1) {
+        if (![...wg.stones].every(sk => preWhiteAtariStones.has(sk))) return false;
+      }
+    }
+    for (const bg of sim.getGroups(BLACK)) {
+      if (bg.liberties.size === 0) return false;
+      const eyes = sim.trueEyesOfGroup(bg);
+      for (const [er, ec] of eyes) {
+        if (!preEyeKeys.has(keyOf(er, ec))) return false;
+      }
+      if (eyes.length >= 2 && ![...bg.stones].some(sk => preLivingStones.has(sk))) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  if (bossId === 'mossy_serpent') {
+    // Spawn 1 'hunter' on 1-space jump / keima from Crown, NOT orthogonally adjacent to any existing Black stone,
+    // sharing >= 1 liberty with Crown, and having >= 2 liberties post-placement.
+    const jumpDirs = [
+      [-2, 0], [2, 0], [0, -2], [0, 2],
+      [-2, -1], [-2, 1], [2, -1], [2, 1],
+      [-1, -2], [1, -2], [-1, 2], [1, 2],
+    ];
+    const seen = new Set();
+    const candidates = [];
+    for (const sk of crown.stones) {
+      const [sr, sc] = parseKey(sk);
+      for (const [dr, dc] of jumpDirs) {
+        const nr = sr + dr;
+        const nc = sc + dc;
+        if (!inBounds(nr, nc)) continue;
+        const nk = keyOf(nr, nc);
+        if (seen.has(nk)) continue;
+        seen.add(nk);
+        if (board.grid[nr][nc] !== EMPTY || board.voidSparks.has(nk)) continue;
+        if (neighbors(nr, nc).some(([ar, ac]) => board.grid[ar][ac] === BLACK)) continue;
+        const sharedLibs = neighbors(nr, nc).filter(([ar, ac]) => crown.liberties.has(keyOf(ar, ac))).length;
+        if (sharedLibs < 1) continue;
+        if (!board.canPlace(nr, nc, BLACK).ok) continue;
+        const sim = board.clone();
+        const res = sim.placeStone(nr, nc, BLACK, { archetype: 'hunter' });
+        if (!res.ok || res.captured.length > 0) continue;
+        const ng = sim.groupAt(nr, nc);
+        if (!ng || ng.liberties.size < 2) continue;
+        if (!passesFairnessGuard(sim)) continue;
+        const distC = Math.abs(nr - 4) + Math.abs(nc - 4);
+        candidates.push({ r: nr, c: nc, key: [-sharedLibs, -ng.liberties.size, distC, nr, nc] });
+      }
+    }
+    if (!candidates.length) return { triggered: false };
+    candidates.sort(cmpKey);
+    const pick = candidates[0];
+    board.placeStone(pick.r, pick.c, BLACK, { archetype: 'hunter' });
+    return {
+      triggered: true,
+      kind: 'spawn',
+      r: pick.r,
+      c: pick.c,
+      title: "PHASE 2 · SERPENT'S COILING AMBUSH!",
+    };
+  }
+
+  if (bossId === 'crystal_weaver') {
+    // Crack 1 empty cell adjacent to a White surrounding stone, NOT adjacent to Crown, NOT a Void Spark.
+    const candidates = [];
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        if (board.grid[r][c] !== EMPTY) continue;
+        const k = keyOf(r, c);
+        if (board.voidSparks.has(k)) continue;
+        if (crown.liberties.has(k)) continue;
+        const adjW = neighbors(r, c).filter(([ar, ac]) => board.grid[ar][ac] === WHITE).length;
+        if (adjW < 1) continue;
+        const sim = board.clone();
+        sim.setCracked(r, c);
+        if (!passesFairnessGuard(sim)) continue;
+        const distC = Math.abs(r - 4) + Math.abs(c - 4);
+        candidates.push({ r, c, key: [-adjW, distC, r, c] });
+      }
+    }
+    if (!candidates.length) return { triggered: false };
+    candidates.sort(cmpKey);
+    const pick = candidates[0];
+    board.setCracked(pick.r, pick.c);
+    return {
+      triggered: true,
+      kind: 'crack',
+      r: pick.r,
+      c: pick.c,
+      title: 'PHASE 2 · PRISM SHATTER!',
+    };
+  }
+
+  if (bossId === 'twin_eye_sovereign') {
+    // Place 1 'eye_weaver' on an outer liberty of Crown (!isTrueEye) expanding eye-making shape.
+    const candidates = [];
+    for (const lk of [...crown.liberties].sort()) {
+      const [r, c] = parseKey(lk);
+      if (board.isTrueEye(r, c, crown.stones)) continue;
+      if (!board.canPlace(r, c, BLACK).ok) continue;
+      const sim = board.clone();
+      const res = sim.placeStone(r, c, BLACK, { archetype: 'eye_weaver' });
+      if (!res.ok || res.captured.length > 0) continue;
+      const ng = sim.groupAt(r, c);
+      if (!ng || ng.liberties.size < 2) continue;
+      if (!passesFairnessGuard(sim)) continue;
+      const distC = Math.abs(r - 4) + Math.abs(c - 4);
+      candidates.push({ r, c, key: [-ng.liberties.size, distC, r, c] });
+    }
+    if (!candidates.length) return { triggered: false };
+    candidates.sort(cmpKey);
+    const pick = candidates[0];
+    board.placeStone(pick.r, pick.c, BLACK, { archetype: 'eye_weaver' });
+    return {
+      triggered: true,
+      kind: 'spawn',
+      r: pick.r,
+      c: pick.c,
+      title: "PHASE 2 · SOVEREIGN'S DECREE!",
+    };
+  }
+
+  return { triggered: false };
 }

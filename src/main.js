@@ -4,19 +4,21 @@
  * 4-lesson interactive tutorial, 3-Act dungeon run state machine, audio & persistence.
  */
 
-import { ACT_THEMES, BOWLS, BOWL_THEMES, CARDS, CHARMS, MYSTERY_EVENTS } from './engine/content.js';
-import { BLACK, BOARD_CACHE_STATS, WHITE, neighbors, parseKey } from './engine/goBoard.js';
+import { ACT_THEMES, ARCHETYPE_INFO, BOWLS, BOWL_THEMES, CARDS, CHARMS, MYSTERY_EVENTS } from './engine/content.js';
+import { BLACK, BOARD_CACHE_STATS, WHITE, findFallbackLiberty, keyOf, neighbors, parseKey } from './engine/goBoard.js';
 import { CombatState } from './engine/combat.js';
 import {
-  createNewRun, findNode, getEncounterById, loadMeta, loadSavedRun,
-  rollCardOffers, rollMerchantStock, rollMysteryEvent, saveMeta, saveRunState,
+  createNewRun, createSubRng, findNode, generateRandomSeedCode, getEncounterById, hashSeed,
+  loadMeta, loadSavedRun, normalizeSeedCode, pickTsumegoPuzzle, rollCardOffers,
+  rollMerchantStock, rollMysteryEvent, rollPeddlerScroll, rollSeededRareCard,
+  saveMeta, saveRunState,
 } from './engine/runManager.js';
 import { TutorialController } from './engine/tutorial.js';
 import { BOWL_BACKDROP_URLS, SCREEN_BACKDROP_URLS } from './render/assetLoader.js';
 import { GameRenderer } from './render/renderer.js';
 import { ParticleSystem } from './render/particles.js';
 import { SoundEngine } from './audio/soundEngine.js';
-import { hideCombatChrome, renderCombatHUD, renderTopBar, syncBossBanner } from './ui/hud.js';
+import { hideCombatChrome, renderCombatHUD, renderTopBar, syncBossBanner, syncInspectUI } from './ui/hud.js';
 import { renderDungeonMap } from './ui/mapView.js';
 import {
   renderBowlPicker, renderCardDraft, renderCardPickerModal, renderMeditationShrine,
@@ -39,6 +41,11 @@ const app = {
   shrineMeditated: false,
   activeModal: null, // null | { type: 'settings' } | { type: 'deck', title, cards }
   selectedBowlId: 'kaya',
+  selectedDifficulty: 'standard',
+  selectedSeedCode: generateRandomSeedCode(),
+  tsumegoTier: 'normal',
+  inspectedPos: null, // [r, c] of tapped Black stone
+  inspectTimer: null,
   runEndWon: false,
 
   renderer: null,
@@ -61,6 +68,7 @@ const app = {
   // Performance caches & frame telemetry
   validTargetsCache: { key: '', value: null, hits: 0, misses: 0 },
   previewCache: { key: '', value: null, hits: 0, misses: 0 },
+  tenukiCache: { key: '', value: new Set() },
   workTimes: new Float32Array(60),
   deltaTimes: new Float32Array(60),
   frameIdx: 0,
@@ -70,6 +78,7 @@ const app = {
     encounter: null,
     biome: 'moss',
     intents: [],
+    tenukiReadyIntentKeys: null,
     assistMode: true,
     hoverPos: null,
     preview: null,
@@ -265,6 +274,90 @@ function shouldConfirmTap(pointerType) {
   return pointerType === 'touch';
 }
 
+function isInspectDomVisible() {
+  const card = document.querySelector('#rail-buffs .inspect-card');
+  const pBanner = document.getElementById('p-inspect-banner');
+  return Boolean(card || (pBanner && !pBanner.classList.contains('hidden')));
+}
+
+function syncInspectSlotOnly() {
+  if (app.screen === 'combat' && app.combat && app.renderer?.geom) {
+    syncInspectUI({
+      combat: app.combat,
+      isPortrait: app.renderer.geom.isPortrait,
+      pendingTouchPos: app.pendingTouchPos,
+      inspectedInfo: getInspectedInfo(app.combat),
+      onDismissInspect: () => dismissInspect(true),
+    });
+  } else {
+    refreshUI();
+  }
+}
+
+function dismissInspect(refresh = false) {
+  if (app.inspectTimer) {
+    clearTimeout(app.inspectTimer);
+    app.inspectTimer = null;
+  }
+  const hadInspect = Boolean(app.inspectedPos) || isInspectDomVisible();
+  app.inspectedPos = null;
+  if (hadInspect && refresh) {
+    // Targeted slot sync avoids tearing down #card-tray mid-gesture on iPadOS WebKit!
+    syncInspectSlotOnly();
+  }
+  return hadInspect;
+}
+
+function inspectBlackStone(r, c) {
+  if (app.inspectedPos && app.inspectedPos[0] === r && app.inspectedPos[1] === c) {
+    dismissInspect(true);
+    return;
+  }
+  if (app.inspectTimer) {
+    clearTimeout(app.inspectTimer);
+    app.inspectTimer = null;
+  }
+  // Clear stale board hover preview so inspect never washes out Tenuki shields or stamps a red X!
+  app.hoverPos = null;
+  app.inspectedPos = [r, c];
+  app.inspectTimer = setTimeout(() => {
+    app.inspectTimer = null;
+    if (app.screen === 'combat' && app.inspectedPos && app.inspectedPos[0] === r && app.inspectedPos[1] === c) {
+      app.inspectedPos = null;
+      syncInspectSlotOnly();
+    }
+  }, 4000);
+  syncInspectSlotOnly();
+}
+
+function getInspectedInfo(combat) {
+  if (!combat || app.screen !== 'combat' || !app.inspectedPos) return null;
+  const [r, c] = app.inspectedPos;
+  if (combat.board.grid[r]?.[c] !== BLACK) {
+    dismissInspect(false);
+    return null;
+  }
+  const grp = combat.board.groupAt(r, c);
+  if (!grp) {
+    dismissInspect(false);
+    return null;
+  }
+  const meta = combat.board.getMeta(r, c);
+  const arch = meta.crown ? 'crown_core' : (meta.archetype || grp.archetype || 'crawler');
+  const info = ARCHETYPE_INFO[arch] || ARCHETYPE_INFO.crawler;
+  const stunnedTurns = Math.max(0, ...[...grp.stones].map(sk => combat.board.meta.get(sk)?.stunnedTurns || 0));
+  return {
+    r,
+    c,
+    archetype: arch,
+    name: info.name,
+    rule: info.rule,
+    liberties: grp.liberties.size,
+    eyes: combat.board.trueEyesOfGroup(grp).length,
+    stunnedTurns,
+  };
+}
+
 function getActiveCombat() {
   if (app.screen === 'tutorial' && app.tutorial) return app.tutorial.combat;
   if (app.screen === 'combat') return app.combat;
@@ -356,6 +449,11 @@ function drainCombatEventsToVfx(combat) {
       app.sound.playChainLightning(tpts.length);
     } else if (ev.type === 'two_eye_eruption') {
       app.particles.emitTwoEyeEruption(geom.centerX, geom.centerY, ev.damage);
+      app.sound.playGong();
+    } else if (ev.type === 'boss_phase2') {
+      const p = geom.projectIntersection(ev.r, ev.c);
+      app.particles.emitStonePlace(p.x, p.y, false, ev.r, ev.c);
+      app.particles.emitBossPhase2(p.x, p.y);
       app.sound.playGong();
     } else if (ev.type === 'damage') {
       // Spawn toasts in clear upper-board toast lane (never covering center stones!)
@@ -485,14 +583,24 @@ function refreshUI() {
     renderBowlPicker(showOverlay(true), {
       selectedBowlId: app.selectedBowlId || 'kaya',
       difficulty: app.selectedDifficulty || 'standard',
+      meta: app.meta,
+      seedCode: app.selectedSeedCode,
       onSelect: (id) => { app.selectedBowlId = id; syncScreenPresentation(); },
       onDifficultyChange: (d) => { app.selectedDifficulty = d; },
-      onStart: (bowlId, difficulty = 'standard') => {
+      onSeedChange: (code) => { app.selectedSeedCode = code; },
+      onSeedReroll: () => {
+        app.selectedSeedCode = generateRandomSeedCode();
+        return app.selectedSeedCode;
+      },
+      onStart: (bowlId, difficulty = 'standard', seedCode = '') => {
         app.selectedBowlId = bowlId;
         app.selectedDifficulty = difficulty;
-        app.run = createNewRun(bowlId, Date.now(), difficulty);
+        const normSeed = normalizeSeedCode(seedCode) || generateRandomSeedCode();
+        app.selectedSeedCode = normSeed;
+        app.run = createNewRun(bowlId, normSeed, difficulty);
         app.activeNodeId = null;
         app.activeDraft = null;
+        app.tsumegoTier = 'normal';
         app.meta.runsPlayed++;
         saveMeta(app.meta);
         saveRunState(app.run);
@@ -531,6 +639,7 @@ function refreshUI() {
       pendingTouchPos: app.pendingTouchPos,
       tutorialStep: null,
       rendererBackend: app.rendererBackend,
+      inspectedInfo: getInspectedInfo(app.combat),
       handlers: buildCombatHandlers(),
     });
   } else if (app.activePicker) {
@@ -560,6 +669,7 @@ function refreshUI() {
 }
 
 function startTutorial(returnToScreen = null) {
+  dismissInspect(false);
   app.activeModal = null;
   app.returnScreenAfterTut = returnToScreen;
   app.tutorial = new TutorialController();
@@ -613,20 +723,24 @@ function commitActiveNode() {
 }
 
 function openBowlPicker(defaultBowl = 'kaya') {
+  dismissInspect(false);
   app.activeModal = null;
   app.activePicker = null;
   app.shrineMeditated = false;
   app.activeNodeId = null;
   app.activeDraft = null;
   app.selectedBowlId = BOWLS[defaultBowl] ? defaultBowl : 'kaya';
+  app.selectedSeedCode = generateRandomSeedCode();
   app.screen = 'bowl_picker';
   refreshUI();
 }
 
 function openMap() {
+  dismissInspect(false);
   app.activeModal = null;
   app.activePicker = null;
   app.activeEvent = null;
+  app.tsumegoTier = 'normal';
   app.shrineMeditated = false;
   app.activeNodeId = null;
   app.screen = 'map';
@@ -640,8 +754,10 @@ function openMap() {
 }
 
 function enterMapNode(nodeId) {
+  dismissInspect(false);
   app.activeModal = null;
   app.activePicker = null;
+  app.tsumegoTier = 'normal';
   app.shrineMeditated = false;
   const node = findNode(app.run, nodeId);
   if (!node) return;
@@ -649,7 +765,10 @@ function enterMapNode(nodeId) {
 
   if (node.type === 'combat' || node.type === 'elite' || node.type === 'boss') {
     const enc = getEncounterById(node.encounterId);
-    app.combat = new CombatState(enc, app.run, { symmetry: node.symmetry || 0 });
+    app.combat = new CombatState(enc, app.run, {
+      symmetry: node.symmetry || 0,
+      rngSeed: hashSeed(app.run.seed, node.id, 'combat'),
+    });
     app.screen = 'combat';
     app.selectedCardUid = null;
     app.pendingTouchPos = null;
@@ -658,12 +777,14 @@ function enterMapNode(nodeId) {
     refreshUI();
     if (node.type === 'boss') app.sound.playStinger('boss_intro');
   } else if (node.type === 'merchant') {
-    app.merchantStock = rollMerchantStock(app.run);
+    if (!app.run.merchantRerollCounts) app.run.merchantRerollCounts = {};
+    const rerollCount = app.run.merchantRerollCounts[node.id] || 0;
+    app.merchantStock = rollMerchantStock(app.run, node.id, rerollCount);
     openMerchantScreen();
   } else if (node.type === 'shrine') {
     openMeditationShrine();
   } else if (node.type === 'event') {
-    app.activeEvent = rollMysteryEvent(app.run);
+    app.activeEvent = rollMysteryEvent(app.run, node.id);
     openMysteryEventScreen();
   }
 }
@@ -671,6 +792,7 @@ function enterMapNode(nodeId) {
 function handleCombatFinished() {
   const c = app.combat;
   if (!c || app.screen !== 'combat' || c.status === 'playing') return;
+  dismissInspect(false);
   app.combat = null;
   app.activeModal = null;
   app.activePicker = null;
@@ -703,7 +825,8 @@ function handleCombatFinished() {
     return;
   }
 
-  // Victory! Commit the cleared combat/elite/boss node now (also updates stats.floorsCleared).
+  // Victory! Capture nodeId BEFORE commitActiveNode clears app.activeNodeId!
+  const completedNodeId = app.activeNodeId || `f${Math.max(1, app.run.currentFloor)}`;
   commitActiveNode();
   const tier = c.encounter.tier;
   const goldReward = tier === 'boss' ? 90 : (tier === 'elite' ? 72 : 38);
@@ -718,11 +841,21 @@ function handleCombatFinished() {
     app.run.hearts = Math.min(app.run.maxHearts, app.run.hearts + 2);
   }
 
-  // Floor 12 Final Boss victory -> Full Run Win!
+  // Floor 12 Final Boss victory -> Full Run Win + 16-Medal Bowl Progression!
   if (app.run.currentFloor >= 12) {
     app.activeDraft = null;
     app.run.pendingDraft = null;
     app.meta.runsWon++;
+    if (!app.meta.bowlMedals || typeof app.meta.bowlMedals !== 'object') app.meta.bowlMedals = {};
+    const prevM = app.meta.bowlMedals[app.run.bowlId] || { standard: false, dan: false, bestTurns: null };
+    const isDan = app.run.difficulty === 'dan';
+    app.meta.bowlMedals[app.run.bowlId] = {
+      standard: Boolean(prevM.standard || !isDan),
+      dan: Boolean(prevM.dan || isDan),
+      bestTurns: prevM.bestTurns == null
+        ? app.run.stats.totalTurns
+        : Math.min(prevM.bestTurns, app.run.stats.totalTurns),
+    };
     saveMeta(app.meta);
     saveRunState(null);
     app.runEndWon = true;
@@ -735,7 +868,7 @@ function handleCombatFinished() {
   const draft = {
     title: tier === 'boss' ? `${c.encounter.name.toUpperCase()} SHATTERED!` : 'VICTORY · DRAFT A MAGIC CARD',
     subtitle: `Earned +${goldReward}g${tier === 'boss' ? ' · Healed +2 ♥!' : ''}`,
-    offers: rollCardOffers(app.run, { tier }),
+    offers: rollCardOffers(app.run, { tier, contextKey: completedNodeId }),
     bonusCharm,
     goldReward,
   };
@@ -838,7 +971,10 @@ function openMerchantScreen() {
       if (app.run.gold < app.merchantStock.rerollCost) return;
       app.run.gold -= app.merchantStock.rerollCost;
       const purgedThisVisit = app.merchantStock.purgedThisVisit;
-      app.merchantStock = rollMerchantStock(app.run);
+      const mNodeId = app.activeNodeId || `merchant_f${app.run.currentFloor}`;
+      if (!app.run.merchantRerollCounts) app.run.merchantRerollCounts = {};
+      app.run.merchantRerollCounts[mNodeId] = (app.run.merchantRerollCounts[mNodeId] || 0) + 1;
+      app.merchantStock = rollMerchantStock(app.run, mNodeId, app.run.merchantRerollCounts[mNodeId]);
       app.merchantStock.purgedThisVisit = purgedThisVisit;
       openMerchantScreen();
     },
@@ -867,6 +1003,7 @@ function openMeditationShrine() {
       title: 'REFINE TECHNIQUE',
       subtitle: 'Choose a Magic Card to upgrade to its (+) version:',
       filterFn: (c) => !c.upgraded,
+      showUpgradePreview: true,
       onPick: (idx) => {
         if (app.run.deck[idx]) app.run.deck[idx].upgraded = true;
         app.sound.playSente();
@@ -929,54 +1066,184 @@ function openMysteryEventScreen() {
   app.screen = 'event';
   syncScreenPresentation();
   hideCombatChrome();
+  const activeNode = getActiveNode();
+  const nodeId = app.activeNodeId || `ev_f${app.run.currentFloor}`;
+  const eventAct = activeNode?.act || app.run.act || 1;
   renderTopBar(app.run, null, {
     onCharmTap: showCharmPopover,
     onSettings: openSettings,
-    activeNode: getActiveNode(),
+    activeNode,
   });
+
+  const tsumegoPuzzle = app.activeEvent.id === 'tsumego_slab'
+    ? pickTsumegoPuzzle(app.run, nodeId, app.tsumegoTier, eventAct)
+    : null;
+  const canStepUp = Boolean(app.activeEvent.id === 'tsumego_slab' && eventAct < 3 && app.tsumegoTier === 'normal');
+  const peddlerScroll = app.activeEvent.id === 'relic_peddler'
+    ? rollPeddlerScroll(app.run, nodeId).cardId
+    : null;
+
   let resolved = false;
   renderMysteryEvent(showOverlay(false), {
     event: app.activeEvent,
     run: app.run,
+    tsumegoPuzzle,
+    tsumegoTier: app.tsumegoTier,
+    canStepUp,
+    peddlerScroll,
+    onStepUp: () => {
+      if (resolved || app.tsumegoTier === 'hard') return;
+      app.tsumegoTier = 'hard';
+      app.sound.playSente();
+      openMysteryEventScreen();
+    },
     onResolve: (res) => {
       if (resolved || !app.activeEvent) return;
       if (res.action === 'tsumego') {
         resolved = true;
+        if (!Array.isArray(app.run.seenTsumegoIds)) app.run.seenTsumegoIds = [];
+        if (res.puzzle?.id && !app.run.seenTsumegoIds.includes(res.puzzle.id)) {
+          app.run.seenTsumegoIds.push(res.puzzle.id);
+        }
+        const awardsCharm = res.tier === 'hard' || (res.puzzle?.act ?? eventAct) >= 3;
         if (res.correct) {
-          const rares = Object.keys(CARDS).filter(id => CARDS[id].rarity === 'rare');
-          const rPick = rares[Math.floor(Math.random() * rares.length)];
-          app.run.deck.push({ cardId: rPick, upgraded: false });
+          const rCard = rollSeededRareCard(app.run, nodeId, 'tsumego_reward', false);
+          app.run.deck.push(rCard);
           let cMsg = '';
-          if (app.run.availableCharms.length) {
+          if (awardsCharm && app.run.availableCharms.length) {
             const cid = app.run.availableCharms.pop();
             app.run.charms.push(cid);
             cMsg = ` + <span class="inline-charm-badge"><img class="inline-charm-img" src="./assets/charms/${cid}.webp" alt="${CHARMS[cid].name}" draggable="false" /> ${CHARMS[cid].name}</span>!`;
           }
           app.activeEvent = null;
+          app.tsumegoTier = 'normal';
           commitActiveNode();
           app.sound.playCapture(3);
           openMap();
-          showPopover('TSUMEGO SOLVED!', `You claimed ${CARDS[rPick].name}${cMsg}`, [{ label: 'CONTINUE', cls: 'primary', onClick: hidePopover }]);
+          showPopover('TSUMEGO SOLVED!', `You claimed ${CARDS[rCard.cardId].name}${cMsg}`, [{ label: 'CONTINUE', cls: 'primary', onClick: hidePopover }]);
         } else {
           app.run.hearts = Math.max(1, app.run.hearts - 1);
           app.activeEvent = null;
+          app.tsumegoTier = 'normal';
           commitActiveNode();
           app.sound.playGong();
           openMap();
           showPopover('ALMOST!', 'Black escaped with Two Eyes (−1 Heart, non-lethal).', [{ label: 'CONTINUE', cls: 'primary', onClick: hidePopover }]);
         }
       } else if (res.action === 'cracked_goke_trade') {
+        const unup = app.run.deck.filter(c => !c.upgraded);
+        if (app.run.maxHearts <= 2 || !unup.length) return;
         resolved = true;
         app.run.maxHearts = Math.max(1, app.run.maxHearts - 1);
         app.run.hearts = Math.min(app.run.hearts, app.run.maxHearts);
-        const unup = app.run.deck.filter(c => !c.upgraded);
+        const gokeRng = createSubRng(app.run.seed, 'cracked_goke', nodeId);
         for (let i = 0; i < 2 && unup.length; i++) {
-          const j = Math.floor(Math.random() * unup.length);
+          const j = Math.floor(gokeRng() * unup.length);
           unup.splice(j, 1)[0].upgraded = true;
         }
         app.activeEvent = null;
         commitActiveNode();
         app.sound.playSente();
+        openMap();
+      } else if (res.action === 'cracked_goke_mend') {
+        if (app.run.gold < 40 || app.run.maxHearts >= 7) return;
+        resolved = true;
+        app.run.gold -= 40;
+        app.run.maxHearts += 1;
+        app.run.hearts = Math.min(app.run.maxHearts, app.run.hearts + 1);
+        app.activeEvent = null;
+        commitActiveNode();
+        app.sound.playSente();
+        openMap();
+        showPopover('KINTSUGI MEND', 'Gold lacquer restored the bowl — <strong>+1 Max Heart</strong>!', [{ label: 'CONTINUE', cls: 'primary', onClick: hidePopover }]);
+      } else if (res.action === 'cracked_goke_salvage') {
+        resolved = true;
+        app.run.gold += 20;
+        app.activeEvent = null;
+        commitActiveNode();
+        app.sound.playCardHover();
+        openMap();
+      } else if (res.action === 'forge_blood') {
+        if (app.run.hearts <= 1) return;
+        resolved = true;
+        app.run.hearts = Math.max(1, app.run.hearts - 1);
+        const rCard = rollSeededRareCard(app.run, nodeId, 'forge_blood', true);
+        app.run.deck.push(rCard);
+        app.activeEvent = null;
+        commitActiveNode();
+        app.sound.playCapture(2);
+        openMap();
+        showPopover('OBSIDIAN FORGE', `Blood tempered into <strong>${CARDS[rCard.cardId].name}+</strong>!`, [{ label: 'CONTINUE', cls: 'primary', onClick: hidePopover }]);
+      } else if (res.action === 'forge_upgrade') {
+        if (app.run.gold < 60 || !app.run.deck.some(c => !c.upgraded)) return;
+        app.activePicker = {
+          kind: 'event_forge_upgrade',
+          title: 'OBSIDIAN FORGE · TEMPER',
+          subtitle: 'Pay 60g to upgrade 1 Magic Card to its (+) version:',
+          filterFn: (c) => !c.upgraded,
+          showUpgradePreview: true,
+          onPick: (idx) => {
+            if (resolved || app.run.gold < 60 || !app.run.deck[idx] || app.run.deck[idx].upgraded) return;
+            resolved = true;
+            app.run.gold -= 60;
+            app.run.deck[idx].upgraded = true;
+            app.activePicker = null;
+            app.activeEvent = null;
+            commitActiveNode();
+            app.sound.playSente();
+            openMap();
+          },
+          onCancel: () => {
+            app.activePicker = null;
+            refreshUI();
+          },
+        };
+        refreshUI();
+      } else if (res.action === 'forge_salvage') {
+        resolved = true;
+        app.run.gold += 20;
+        app.activeEvent = null;
+        commitActiveNode();
+        app.sound.playStoneClack(false);
+        openMap();
+      } else if (res.action === 'peddler_charm') {
+        if (app.run.gold < 45) return;
+        resolved = true;
+        app.run.gold -= 45;
+        let msg = '';
+        if (app.run.availableCharms.length) {
+          const cid = app.run.availableCharms.pop();
+          app.run.charms.push(cid);
+          msg = `You bought <span class="inline-charm-badge"><img class="inline-charm-img" src="./assets/charms/${cid}.webp" alt="${CHARMS[cid].name}" draggable="false" /> ${CHARMS[cid].name}</span>!`;
+        } else {
+          const rCard = rollSeededRareCard(app.run, nodeId, 'peddler_fallback', true);
+          app.run.deck.push(rCard);
+          msg = `All 16 Charms owned — received <strong>${CARDS[rCard.cardId].name}+</strong>!`;
+        }
+        app.activeEvent = null;
+        commitActiveNode();
+        app.sound.playSente();
+        openMap();
+        showPopover('RELIC PEDDLER', msg, [{ label: 'CONTINUE', cls: 'primary', onClick: hidePopover }]);
+      } else if (res.action === 'peddler_scroll') {
+        resolved = true;
+        const cid = res.cardId || peddlerScroll || 'forked_atari';
+        app.run.deck.push({ cardId: cid, upgraded: true });
+        app.activeEvent = null;
+        commitActiveNode();
+        app.sound.playSente();
+        openMap();
+        showPopover('RELIC PEDDLER', `Claimed <strong>${CARDS[cid].name}+</strong>!`, [{ label: 'CONTINUE', cls: 'primary', onClick: hidePopover }]);
+      } else if (res.action === 'peddler_rest') {
+        resolved = true;
+        if (app.run.hearts < app.run.maxHearts) {
+          app.run.hearts = Math.min(app.run.maxHearts, app.run.hearts + 2);
+        } else {
+          app.run.gold += 20;
+        }
+        app.activeEvent = null;
+        commitActiveNode();
+        app.sound.playStoneClack(false);
         openMap();
       } else if (res.action === 'duplicate') {
         app.activePicker = {
@@ -1002,12 +1269,12 @@ function openMysteryEventScreen() {
         app.activePicker = {
           kind: 'event_transform',
           title: 'TRANSFORM INTO RARE',
-          subtitle: 'Choose a card to transform into a random Rare technique:',
+          subtitle: 'Choose a card to transform into a Rare technique:',
           onPick: (idx) => {
             if (resolved) return;
             resolved = true;
-            const rares = Object.keys(CARDS).filter(id => CARDS[id].rarity === 'rare');
-            app.run.deck[idx] = { cardId: rares[Math.floor(Math.random() * rares.length)], upgraded: false };
+            const rCard = rollSeededRareCard(app.run, nodeId, `transform_${idx}`, false);
+            app.run.deck[idx] = rCard;
             app.activePicker = null;
             app.activeEvent = null;
             commitActiveNode();
@@ -1022,6 +1289,7 @@ function openMysteryEventScreen() {
       } else {
         resolved = true;
         app.activeEvent = null;
+        app.tsumegoTier = 'normal';
         commitActiveNode();
         openMap();
       }
@@ -1037,6 +1305,7 @@ function renderActivePicker() {
     subtitle: picker.subtitle,
     deck: app.run.deck,
     filterFn: picker.filterFn,
+    showUpgradePreview: Boolean(picker.showUpgradePreview),
     onPick: picker.onPick,
     onCancel: picker.onCancel,
   });
@@ -1073,6 +1342,7 @@ function renderActiveModal() {
         startTutorial(returnScreen);
       },
       onAbandonRun: () => {
+        dismissInspect(false);
         app.activeModal = null;
         app.activePicker = null;
         app.shrineMeditated = false;
@@ -1090,17 +1360,20 @@ function renderActiveModal() {
 }
 
 function openDeckViewer(title, cards) {
+  dismissInspect(true);
   app.activeModal = { type: 'deck', title, cards };
   renderActiveModal();
 }
 
 function openSettings() {
+  dismissInspect(true);
   app.activeModal = { type: 'settings' };
   renderActiveModal();
 }
 
 function buildCombatHandlers() {
   return {
+    onDismissInspect: () => dismissInspect(true),
     onToggleAssist: () => {
       if (app.screen === 'tutorial') return;
       if (app.run && BOWLS[app.run.bowlId]?.forceMaster) return;
@@ -1110,6 +1383,7 @@ function buildCombatHandlers() {
     },
     onShowPile: (title, pile) => openDeckViewer(title, pile),
     onUndo: () => {
+      dismissInspect(false);
       const c = getActiveCombat();
       if (c && c.status === 'playing' && c.performUndo()) {
         drainCombatEventsToVfx(c);
@@ -1163,6 +1437,7 @@ function buildCombatHandlers() {
 function executeEndTurn() {
   const c = app.combat;
   if (!c || c.status !== 'playing') return;
+  dismissInspect(false);
   app.selectedCardUid = null;
   app.pendingTouchPos = null;
   app.pushStep1Pos = null;
@@ -1180,8 +1455,12 @@ function handleCardTap(ci) {
     app.suppressClickUid = null;
     return;
   }
+  const hadInspect = dismissInspect(false);
   const combat = getActiveCombat();
-  if (!combat || combat.status !== 'playing') return;
+  if (!combat || combat.status !== 'playing') {
+    if (hadInspect) refreshUI();
+    return;
+  }
   const def = CARDS[ci.cardId];
 
   // Tutorial step-gating!
@@ -1203,6 +1482,7 @@ function handleCardTap(ci) {
 
   if (combat.getCardEffectiveCost(ci) > combat.energy) {
     app.sound.playNudge();
+    if (hadInspect) refreshUI();
     return;
   }
 
@@ -1217,6 +1497,8 @@ function handleCardTap(ci) {
       app.pushStep1Pos = null;
       app.hoverPos = null;
       if (combat.status !== 'playing') setTimeout(handleCombatFinished, 520);
+      refreshUI();
+    } else if (hadInspect) {
       refreshUI();
     }
   } else {
@@ -1233,8 +1515,9 @@ function handleCardTap(ci) {
 function startCardDrag(ev, ci, el) {
   app.suppressClickUid = null;
   const combat = getActiveCombat();
-  if (!combat || combat.status !== 'playing' || ev.button > 0) return;
-  if (combat.getCardEffectiveCost(ci) > combat.energy) return;
+  if (!combat || combat.status !== 'playing' || ev.button > 0 || combat.getCardEffectiveCost(ci) > combat.energy) {
+    return;
+  }
   const rect = el.getBoundingClientRect();
   app.dragCard = {
     cardInst: ci,
@@ -1253,6 +1536,7 @@ function startCardDrag(ev, ci, el) {
 function commitBoardIntersection(r, c) {
   const combat = getActiveCombat();
   if (!combat || combat.status !== 'playing') return;
+  const hadInspect = dismissInspect(false);
   app.hoverPos = null;
 
   // Tutorial mode
@@ -1348,6 +1632,7 @@ function commitBoardIntersection(r, c) {
     } else if (res.reason === 'ko' && app.renderer?.geom) {
       app.particles.addToast(app.renderer.geom.centerX, (app.renderer.geom.safePlayTop ?? 64) + 26, 'KO RULE · PLAY ELSEWHERE OR USE KO BREAKER!', '#ff8490', 1700);
     }
+    if (hadInspect) refreshUI();
   }
 }
 
@@ -1374,7 +1659,8 @@ function bindEvents() {
     if (!combat || combat.status !== 'playing' || !app.renderer?.geom || app.dragCard) return;
     const hit = app.renderer.geom.screenToIntersection(ev.clientX, ev.clientY);
     if (!hit) {
-      if (app.pendingTouchPos || app.selectedCardUid) {
+      if (app.inspectedPos || app.pendingTouchPos || app.selectedCardUid) {
+        dismissInspect(false);
         app.pendingTouchPos = null;
         app.selectedCardUid = null;
         app.pushStep1Pos = null;
@@ -1384,6 +1670,17 @@ function bindEvents() {
       return;
     }
     const [r, c] = hit;
+    // Single-Tap Black Stone Inspect (only when no card is selected and no pending touch confirm!)
+    if (
+      app.screen === 'combat' &&
+      !app.selectedCardUid &&
+      !app.pendingTouchPos &&
+      combat.board.grid[r][c] === BLACK
+    ) {
+      inspectBlackStone(r, c);
+      return;
+    }
+    if (app.inspectedPos) dismissInspect(false);
     // Tutorial always resolves immediately (spotlight placement or forgiving soft-block nudge).
     // When 0 Free Stones remain and no card is selected, resolve immediately so the warning toast fires on tap 1.
     if (shouldConfirmTap(ev.pointerType) && app.screen !== 'tutorial' && (app.selectedCardUid || combat.freeStones > 0)) {
@@ -1417,11 +1714,13 @@ function bindEvents() {
         }
         if (-dy > 10 && -dy > Math.abs(dx)) {
           d.moved = true;
+          dismissInspect(true);
         } else {
           return;
         }
       } else if (Math.hypot(dx, dy) > 10) {
         d.moved = true;
+        dismissInspect(true);
       } else {
         return;
       }
@@ -1490,6 +1789,7 @@ function bindEvents() {
 
   window.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
+      dismissInspect(false);
       app.activeModal = null;
       app.pendingTouchPos = null;
       app.selectedCardUid = null;
@@ -1516,6 +1816,8 @@ const NON_STONE_ACTION_LABELS = {
 
 function buildCardPreview(combat, hr, hc, activeCard, step1Pos) {
   const def = activeCard ? CARDS[activeCard.cardId] : null;
+  // Hovering an occupied Black stone with no targeting card selected is a valid Inspect target, not an illegal move!
+  if (!activeCard && combat.board.grid[hr]?.[hc] === BLACK) return null;
 
   // Two-step Step-2 destination preview (Push Stone / Phantom Swap)
   if (def && step1Pos && (def.target === 'push_two_step' || def.target === 'swap_two_step')) {
@@ -1629,15 +1931,16 @@ function buildRenderState() {
     }
   }
 
+  let deniedMask = '';
+  for (let i = 0; i < combat.intents.length; i++) {
+    deniedMask += combat.intents[i].denied ? '1' : '0';
+  }
+
   // Split-key cache #2: hoverPreview (includes turn, intents identity + denied mask, and hoverPos)
   // Never show a fake legal ghost-stone preview when FREE STONE: 0 and no targeting card is selected!
   let preview = null;
   const canPreviewStone = Boolean(activeCard) || combat.freeStones > 0 || app.screen === 'tutorial';
   if (app.hoverPos && canPreviewStone) {
-    let deniedMask = '';
-    for (let i = 0; i < combat.intents.length; i++) {
-      deniedMask += combat.intents[i].denied ? '1' : '0';
-    }
     const hoverKey = `${app.hoverPos[0]},${app.hoverPos[1]}`;
     const prevKey = `${baseKey}|${combat.turn}|${getObjId(combat.intents)}|${deniedMask}|${hoverKey}`;
     if (app.previewCache.key === prevKey) {
@@ -1651,6 +1954,71 @@ function buildRenderState() {
     }
   }
 
+  // Split-key cache #3: Zero-GC Exact Tenuki-Ready Intent Keys (0 false positives!)
+  const tenukiKey = `${getObjId(combat)}|${combat.status}|${getObjId(board)}|${board.version}|${koKey}|${combat.turn}|${getObjId(combat.intents)}|${deniedMask}|${getObjId(combat.prevSenteStunnedStones)}|${combat.prevSenteStunnedStones?.size || 0}|${combat.senteStunnedGroupId ?? 'n'}|${combat.koBreakerActive ? 1 : 0}|${combat.thunderClapSparks.size}|${combat.pureTenuki ? 1 : 0}|${combat.firstAtariStunUsed ? 1 : 0}|${assistMode ? 1 : 0}`;
+  let tenukiReadyIntentKeys = app.tenukiCache.value;
+  if (app.tenukiCache.key !== tenukiKey) {
+    const nextSet = new Set();
+    if (assistMode && combat.status === 'playing') {
+      const fogGlassReady = Boolean(combat.bowl?.firstAtariStun && !combat.firstAtariStunUsed);
+      const preAtariSigs = fogGlassReady ? combat.snapshotAtariGroups() : null;
+      for (const it of combat.intents) {
+        if (it.denied || it.kind === 'split' || it.kind === 'guard') continue;
+        const srcs = it.sourceStones?.length ? it.sourceStones : [it.sourceStone];
+        const liveStones = srcs.filter(([sr, sc]) => board.grid[sr]?.[sc] === BLACK);
+        if (!liveStones.length) continue;
+        let grpNow = null;
+        for (const [sr, sc] of liveStones) {
+          const g = board.groupAt(sr, sc);
+          if (g && ![...g.stones].some(sk => (board.meta.get(sk)?.stunnedTurns || 0) > 0)) {
+            grpNow = g;
+            break;
+          }
+        }
+        if (!grpNow) continue;
+        const wasStunnedPrev = Boolean(
+          !combat.pureTenuki &&
+          combat.prevSenteStunnedStones?.size > 0 &&
+          [...grpNow.stones].some(sk => combat.prevSenteStunnedStones.has(sk))
+        );
+        const wouldAdapt = combat.pureTenuki || wasStunnedPrev || (combat.senteStunnedGroupId !== null && it.groupId !== combat.senteStunnedGroupId);
+        if (!wouldAdapt) continue;
+
+        const sim = board.clone();
+        // 1. Place White FIRST while thunderClapSparks are still active (matches real combat player phase!)
+        const simRes = sim.placeStone(it.row, it.col, WHITE, null, { allowKo: combat.koBreakerActive });
+        if (!simRes.ok) continue;
+        // Check Fog-Glass Bowl 1st-Atari stun if blocking this intent puts a Black group newly into Atari!
+        let stunnedByFogGlass = false;
+        if (fogGlassReady) {
+          const newlyAtari = sim.getGroups(BLACK).filter(g => g.liberties.size === 1 && !preAtariSigs.has([...g.stones].sort().join('|')));
+          if (newlyAtari.length > 0 && liveStones.some(([sr, sc]) => newlyAtari[0].stones.has(keyOf(sr, sc)))) {
+            stunnedByFogGlass = true;
+          }
+        }
+        if (stunnedByFogGlass) continue;
+        // 2. THEN clear Thunder Clap sparks & White's Ko (matches exact endTurn() -> resolveEnemyIntents() order!)
+        if (combat.thunderClapSparks.size > 0) sim.clearVoidSparks(combat.thunderClapSparks);
+        sim.clearKo(WHITE);
+        let grpAfter = null;
+        for (const [sr, sc] of liveStones) {
+          if (sim.grid[sr][sc] !== BLACK) continue;
+          const ga = sim.groupAt(sr, sc);
+          if (ga && ![...ga.stones].some(sk => (sim.meta.get(sk)?.stunnedTurns || 0) > 0)) {
+            grpAfter = ga;
+            break;
+          }
+        }
+        if (grpAfter && findFallbackLiberty(sim, grpAfter) !== null) {
+          nextSet.add(keyOf(it.row, it.col));
+        }
+      }
+    }
+    app.tenukiCache.key = tenukiKey;
+    app.tenukiCache.value = nextSet;
+    tenukiReadyIntentKeys = nextSet;
+  }
+
   const spotlights = app.screen === 'tutorial' && app.tutorial?.step ? app.tutorial.step.spotlights : [];
   const dragArc = app.dragCard?.moved
     ? { fromX: app.dragCard.fromX, fromY: app.dragCard.fromY, toX: app.dragCard.curX, toY: app.dragCard.curY }
@@ -1662,6 +2030,7 @@ function buildRenderState() {
   rs.biome = biome;
   rs.bowlId = app.screen === 'tutorial' ? 'kaya' : (app.run?.bowlId || null);
   rs.intents = combat.intents;
+  rs.tenukiReadyIntentKeys = tenukiReadyIntentKeys;
   rs.assistMode = assistMode;
   rs.hoverPos = app.hoverPos;
   rs.preview = preview;
@@ -1796,6 +2165,8 @@ async function boot() {
         tutorialStep: app.tutorial?.step?.id || null,
         assistMode: getEffectiveAssistMode(),
         hoverPos: app.hoverPos,
+        inspectedPos: app.inspectedPos,
+        tsumegoTier: app.tsumegoTier,
         pendingTouchPos: app.pendingTouchPos,
         selectedCardUid: app.selectedCardUid,
         pushStep1Pos: app.pushStep1Pos,
@@ -1807,11 +2178,15 @@ async function boot() {
       return getPerfSnapshot();
     },
     getRenderState: buildRenderState,
+    inspectBlackStone,
+    dismissInspect,
     startTutorial,
     openBowlPicker,
     startRunWithBowl(bowlId, seed = 42, difficulty = 'standard') {
+      dismissInspect(false);
       app.activeModal = null;
       app.activePicker = null;
+      app.tsumegoTier = 'normal';
       app.shrineMeditated = false;
       app.selectedDifficulty = difficulty;
       app.run = createNewRun(bowlId, seed, difficulty);
@@ -1821,6 +2196,7 @@ async function boot() {
     },
     enterNode: enterMapNode,
     openMerchantDemo() {
+      dismissInspect(false);
       app.activeModal = null;
       app.activePicker = null;
       app.shrineMeditated = false;
@@ -1828,21 +2204,46 @@ async function boot() {
       app.run.act = 2;
       app.run.currentFloor = 6;
       app.run.gold = 240;
-      app.merchantStock = rollMerchantStock(app.run);
+      app.merchantStock = rollMerchantStock(app.run, 'demo_merchant', 0);
       openMerchantScreen();
     },
-    openTsumegoDemo() {
+    openTsumegoDemo(act = 1) {
+      dismissInspect(false);
       app.activeModal = null;
       app.activePicker = null;
+      app.tsumegoTier = 'normal';
       app.shrineMeditated = false;
       if (!app.run) app.run = createNewRun('kaya', 42);
-      app.run.act = 1;
-      app.run.currentFloor = 3;
+      app.run.act = act;
+      app.run.currentFloor = act === 3 ? 9 : (act === 2 ? 6 : 3);
       app.run.gold = 145;
       app.activeEvent = MYSTERY_EVENTS[0];
       openMysteryEventScreen();
     },
+    openEventDemo(eventId) {
+      dismissInspect(false);
+      app.activeModal = null;
+      app.activePicker = null;
+      app.tsumegoTier = 'normal';
+      app.shrineMeditated = false;
+      if (!app.run) app.run = createNewRun('kaya', 42);
+      app.run.act = 2;
+      app.run.currentFloor = 6;
+      app.run.gold = 145;
+      app.activeEvent = MYSTERY_EVENTS.find(e => e.id === eventId) || MYSTERY_EVENTS[0];
+      openMysteryEventScreen();
+    },
+    openShrineDemo() {
+      dismissInspect(false);
+      app.activeModal = null;
+      app.activePicker = null;
+      app.shrineMeditated = false;
+      if (!app.run) app.run = createNewRun('kaya', 42);
+      app.run.hearts = 3;
+      openMeditationShrine();
+    },
     openBossDemo() {
+      dismissInspect(false);
       app.activeModal = null;
       app.activePicker = null;
       app.shrineMeditated = false;

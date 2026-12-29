@@ -7,9 +7,10 @@ import {
   BLACK, EMPTY, WHITE, HOSHI_KEYS, CORNER_KEYS, DIAGS,
   keyOf, parseKey, inBounds, neighbors, createStoneMeta,
   planEnemyIntents, applySenteDenial, denyGroupIntents,
-  resolveEnemyIntents, evaluateTwoEyeEruptions,
+  resolveEnemyIntents, evaluateTwoEyeEruptions, applyBossPhase2Enrage,
 } from './goBoard.js';
 import { BOWLS, CARDS, buildBoardFromEncounter, cardCost } from './content.js';
+import { createSubRng } from './runManager.js';
 
 function shuffle(arr, rng = Math.random) {
   for (let i = arr.length - 1; i > 0; i--) {
@@ -20,11 +21,15 @@ function shuffle(arr, rng = Math.random) {
 }
 
 export class CombatState {
-  constructor(encounter, runState, { customBoard = null, scriptedHand = null, rng = Math.random, symmetry = 0 } = {}) {
+  constructor(encounter, runState, { customBoard = null, scriptedHand = null, rng = null, rngSeed = null, symmetry = 0 } = {}) {
     this.encounter = encounter;
     this.bowl = BOWLS[runState.bowlId];
     this.charms = new Set(runState.charms);
-    this.rng = rng;
+    this.rngSeed = (typeof rngSeed === 'number' && Number.isFinite(rngSeed))
+      ? (rngSeed >>> 0)
+      : ((runState?.seed ?? 1) >>> 0);
+    this.customRng = typeof rng === 'function' ? rng : null;
+    this.reshuffleCount = 0;
     this.pureTenuki = runState?.difficulty === 'dan';
 
     this.board = customBoard
@@ -36,9 +41,10 @@ export class CombatState {
     this.turnLimit = encounter.turnLimit + (this.charms.has('sandglass_pebble') ? 2 : 0);
     this.turn = 0;
 
+    const initRng = this.customRng || createSubRng(this.rngSeed, 'init');
     this.drawPile = scriptedHand
       ? []
-      : shuffle(runState.deck.map((c, idx) => ({ ...c, uid: `c_${idx}_${c.cardId}` })), rng);
+      : shuffle(runState.deck.map((c, idx) => ({ ...c, uid: `c_${idx}_${c.cardId}` })), initRng);
     this.hand = scriptedHand
       ? scriptedHand.map((c, idx) => ({ ...c, uid: `s_${idx}_${c.cardId}` }))
       : [];
@@ -83,6 +89,7 @@ export class CombatState {
     this.nextTurnVoidSparks = new Set();
 
     // Floor-scoped trackers
+    this.phase2Triggered = false;
     this.firstAtariStunUsed = false;
     this.snapbackMirrorUsed = false;
     this.cornerHealUsed = false;
@@ -183,6 +190,8 @@ export class CombatState {
         bambooSealUsed: this.bambooSealUsed,
         tigersAmuletUsed: this.tigersAmuletUsed,
         groupsCapturedThisTurn: this.groupsCapturedThisTurn,
+        reshuffleCount: this.reshuffleCount,
+        phase2Triggered: this.phase2Triggered,
         firstAtariStunUsed: this.firstAtariStunUsed,
         snapbackMirrorUsed: this.snapbackMirrorUsed,
         cornerHealUsed: this.cornerHealUsed,
@@ -246,7 +255,8 @@ export class CombatState {
         if (this.discardPile.length === 0) return;
         this.drawPile.push(...this.discardPile);
         this.discardPile.length = 0;
-        shuffle(this.drawPile, this.rng);
+        const shufRng = this.customRng || createSubRng(this.rngSeed, 'reshuffle', this.reshuffleCount++);
+        shuffle(this.drawPile, shufRng);
       }
       this.hand.push(this.drawPile.pop());
     }
@@ -338,6 +348,19 @@ export class CombatState {
     this.tigersAmuletUsed = false;
     this.groupsCapturedThisTurn = 0;
     this.undoSnapshot = null;
+
+    // Go-Legal Post-Status-Tick Boss Phase 2 Enrage (strictly before planEnemyIntents()!)
+    if (this.turn >= 2 && !this.phase2Triggered && this.encounter.bossId && this.hearts > 0) {
+      const crown = this.board.getGroups(BLACK).find(g => g.hasCrown);
+      if (crown && (crown.liberties.size <= 3 || this.turn >= 3)) {
+        const p2 = applyBossPhase2Enrage(this.board, this.encounter.bossId);
+        if (p2.triggered) {
+          this.phase2Triggered = true;
+          this.emit('boss_phase2', p2);
+          this.emit('toast', { text: p2.title, color: '#ff8a5c', dur: 2400, banner: true });
+        }
+      }
+    }
 
     this.intents = planEnemyIntents(this.board, this.turn, this.encounter.bossId);
     this.emit('turn_start', { turn: this.turn });
@@ -1415,7 +1438,7 @@ export class CombatState {
       if (this.lastPlayedCard) {
         this.nextTurnBonusCards.push({
           ...this.lastPlayedCard,
-          uid: `mir_${Date.now()}_${this.turn}`,
+          uid: `mir_${this.turn}_${this.nextTurnBonusCards.length}`,
           tempFree: true,
         });
       }

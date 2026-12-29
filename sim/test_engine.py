@@ -14,6 +14,7 @@ from engine import (
     GoBoard,
     Intent,
     StoneMeta,
+    apply_boss_phase2_enrage,
     apply_sente_denial,
     deny_group_intents,
     evaluate_two_eye_eruptions,
@@ -1253,6 +1254,97 @@ class TestGoRulesEngine(unittest.TestCase):
         self.assertEqual(out5["white_captured_damage"], 2)
         self.assertEqual(out5["snapback_recaptures"], [])
         self.assertFalse(out5["snapback_mirror_consumed"])
+
+    # --- 11. Pass 7: set_cracked Ko Clear & Boss Phase 2 Delta-Safe Fairness Guard ---
+
+    def test_set_cracked_clears_ko_and_respects_bounds(self):
+        b = self._make_standard_ko_board()
+        res = b.place_stone(4, 5, WHITE)
+        self.assertTrue(res["ko_triggered"])
+        self.assertEqual(b.ko_point, (4, 4))
+        b.set_cracked(-1, 0)  # out of bounds no-op
+        self.assertEqual(b.ko_point, (4, 4))
+        b.set_cracked(0, 0)
+        self.assertEqual(b.grid[0][0], CRACKED)
+        self.assertIsNone(b.ko_point)
+        self.assertIsNone(b.ko_color)
+
+    def test_boss_phase2_fairness_guard_anchor_stun_and_true_eye_delta(self):
+        from content import ENCOUNTERS, build_board
+
+        # 1) Stunned Crown Core suppresses Phase 2
+        enc1 = next(e for e in ENCOUNTERS if e.id == "a1_boss")
+        b_stun = build_board(enc1)
+        b_stun.meta[(2, 4)].stunned_turns = 1
+        self.assertFalse(apply_boss_phase2_enrage(b_stun, "mossy_serpent")["triggered"])
+
+        # 2) Pre-existing 0-liberty Anchored White stone does NOT block Crystal Weaver Phase 2,
+        #    while 2-liberty White groups are never newly put into Atari and no new True Eye is created
+        enc2 = next(e for e in ENCOUNTERS if e.id == "a2_boss")
+        b_anc = build_board(enc2)
+        b_anc.set_cracked(8, 1)
+        b_anc.set_cracked(7, 0)
+        b_anc.set_stone(8, 0, WHITE, StoneMeta(anchor_turns=2))
+        self.assertEqual(len(b_anc.group_at(8, 0).liberties), 0)
+        pre_atari = {s for wg in b_anc.get_groups(WHITE) if len(wg.liberties) <= 1 for s in wg.stones}
+        pre_eyes = {ep for bg in b_anc.get_groups(BLACK) for ep in b_anc.true_eyes_of_group(bg)}
+        r2 = apply_boss_phase2_enrage(b_anc, "crystal_weaver")
+        self.assertTrue(r2["triggered"])
+        for wg in b_anc.get_groups(WHITE):
+            if len(wg.liberties) <= 1:
+                self.assertTrue(wg.stones.issubset(pre_atari))
+        for bg in b_anc.get_groups(BLACK):
+            self.assertGreater(len(bg.liberties), 0)
+            for ep in b_anc.true_eyes_of_group(bg):
+                self.assertIn(ep, pre_eyes)
+
+        # 3) Crystal Weaver cracking a false-eye diagonal must NOT create a new True Eye
+        #    (constructed so (1,1) is the unique max adj_w=2 candidate AND leaves White with 4 liberties,
+        #     so it passes the White-Atari guard and is rejected EXCLUSIVELY by postEyeKeys <= preEyeKeys).
+        b_eye = GoBoard()
+        b_eye.set_stone(7, 7, BLACK, StoneMeta(archetype="crown_core", crown=True))
+        for pos in (
+            (0, 1), (0, 2), (0, 3), (0, 4),
+            (1, 4), (2, 4), (3, 4), (4, 4),
+            (4, 3), (4, 2), (4, 1), (4, 0),
+            (3, 0), (2, 0), (1, 0),
+        ):
+            b_eye.set_stone(*pos, BLACK, StoneMeta(archetype="crawler"))
+        for pos in ((1, 2), (2, 1), (2, 2)):
+            b_eye.set_stone(*pos, WHITE)  # 5 liberties: (1,1),(1,3),(2,3),(3,1),(3,2)
+        pre_eyes_e = {ep for bg in b_eye.get_groups(BLACK) for ep in b_eye.true_eyes_of_group(bg)}
+        self.assertNotIn((0, 0), pre_eyes_e)
+        # Confirm (1,1) passes the White-Atari guard (4 libs left) AND creates a new True Eye at (0,0)
+        sim_check = b_eye.clone()
+        sim_check.set_cracked(1, 1)
+        w_grp = next(wg for wg in sim_check.get_groups(WHITE) if (1, 2) in wg.stones)
+        self.assertEqual(len(w_grp.liberties), 4)
+        self.assertIn((0, 0), {ep for bg in sim_check.get_groups(BLACK) for ep in sim_check.true_eyes_of_group(bg)})
+        r_eye = apply_boss_phase2_enrage(b_eye, "crystal_weaver")
+        self.assertTrue(r_eye["triggered"])
+        self.assertNotEqual((r_eye["r"], r_eye["c"]), (1, 1))
+        post_eyes_e = {ep for bg in b_eye.get_groups(BLACK) for ep in b_eye.true_eyes_of_group(bg)}
+        self.assertTrue(post_eyes_e.issubset(pre_eyes_e))
+
+        # 4) Twin-Eye Sovereign spawning a bridge stone must NOT merge two 1-eye groups into a newly living 2-eye group
+        b_merge = GoBoard()
+        b_merge.set_stone(0, 1, BLACK, StoneMeta(archetype="crown_core", crown=True))
+        b_merge.set_stone(1, 0, BLACK, StoneMeta(archetype="boss_guard"))
+        b_merge.set_stone(1, 1, BLACK, StoneMeta(archetype="boss_guard"))
+        b_merge.set_stone(0, 3, BLACK, StoneMeta(archetype="boss_guard"))
+        b_merge.set_stone(1, 3, BLACK, StoneMeta(archetype="boss_guard"))
+        b_merge.set_stone(1, 4, BLACK, StoneMeta(archetype="boss_guard"))
+        b_merge.set_stone(1, 5, BLACK, StoneMeta(archetype="boss_guard"))
+        b_merge.set_stone(0, 5, BLACK, StoneMeta(archetype="boss_guard"))
+        sim_m = b_merge.clone()
+        sim_m.set_stone(0, 2, BLACK, StoneMeta(archetype="boss_guard"))
+        m_grp = next(bg for bg in sim_m.get_groups(BLACK) if (0, 1) in bg.stones)
+        self.assertTrue(sim_m.is_living_two_eye(m_grp))
+        r_merge = apply_boss_phase2_enrage(b_merge, "twin_eye_sovereign")
+        if r_merge["triggered"]:
+            self.assertNotEqual((r_merge["r"], r_merge["c"]), (0, 2))
+            for bg in b_merge.get_groups(BLACK):
+                self.assertFalse(b_merge.is_living_two_eye(bg))
 
 
 if __name__ == "__main__":

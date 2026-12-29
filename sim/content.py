@@ -73,6 +73,7 @@ class BowlDef:
     base_draw: int = 4
     start_gold: int = 0
     start_charms: int = 0
+    starter_deck: Tuple[str, ...] = ()
     extra_cards: Tuple[str, ...] = ()
     free_rerolls: bool = False
     gold_per_multi_cap: int = 0
@@ -83,14 +84,39 @@ class BowlDef:
 
 
 BOWLS: Dict[str, BowlDef] = {
-    "kaya": BowlDef("kaya", "Kaya Wood Bowl", max_hearts=5, max_energy=3, base_draw=4, start_gold=50),
-    "obsidian": BowlDef("obsidian", "Obsidian Bowl", max_hearts=4, max_energy=4, base_draw=4),
-    "jade": BowlDef("jade", "Jade Lotus Bowl", max_hearts=4, max_energy=3, base_draw=4, start_charms=2, turn1_draw_penalty=1),
-    "twin_stone": BowlDef("twin_stone", "Twin-Stone Bowl", max_hearts=4, max_energy=3, base_draw=4, extra_cards=("double_move", "bomb_stone"), turn1_bonus_energy=-1),
-    "porcelain": BowlDef("porcelain", "Cracked Porcelain Bowl", max_hearts=5, max_energy=3, base_draw=4, ko_sac_bonus=True),
-    "golden": BowlDef("golden", "Golden Dragon Bowl", max_hearts=5, max_energy=3, base_draw=4, free_rerolls=True, gold_per_multi_cap=15),
-    "fog_glass": BowlDef("fog_glass", "Fog-Glass Bowl", max_hearts=5, max_energy=3, base_draw=4, first_atari_stun=True),
-    "masters_slate": BowlDef("masters_slate", "Master's Slate Bowl", max_hearts=5, max_energy=3, base_draw=4, turn1_bonus_energy=2),
+    "kaya": BowlDef(
+        "kaya", "Kaya Wood Bowl", max_hearts=5, max_energy=3, base_draw=4, start_gold=50,
+        starter_deck=("double_move", "bomb_stone", "ladder_maker", "push_stone", "ko_breaker", "calm_breath"),
+    ),
+    "obsidian": BowlDef(
+        "obsidian", "Obsidian Bowl", max_hearts=4, max_energy=4, base_draw=4,
+        starter_deck=("double_move", "bomb_stone", "forked_atari", "surge_stone", "push_stone", "calm_breath"),
+    ),
+    "jade": BowlDef(
+        "jade", "Jade Lotus Bowl", max_hearts=4, max_energy=3, base_draw=4, start_charms=2, turn1_draw_penalty=1,
+        starter_deck=("double_move", "bomb_stone", "tigers_bite", "bamboo_fortress", "push_stone", "calm_breath"),
+    ),
+    "twin_stone": BowlDef(
+        "twin_stone", "Twin-Stone Bowl", max_hearts=4, max_energy=3, base_draw=4,
+        starter_deck=("double_move", "bomb_stone", "ladder_maker", "push_stone", "ko_breaker", "calm_breath"),
+        extra_cards=("double_move", "bomb_stone"), turn1_bonus_energy=-1,
+    ),
+    "porcelain": BowlDef(
+        "porcelain", "Cracked Porcelain Bowl", max_hearts=5, max_energy=3, base_draw=4, ko_sac_bonus=True,
+        starter_deck=("double_move", "bomb_stone", "snapback_trap", "warikomi_wedge", "ko_breaker", "martyrs_seal"),
+    ),
+    "golden": BowlDef(
+        "golden", "Golden Dragon Bowl", max_hearts=5, max_energy=3, base_draw=4, free_rerolls=True, gold_per_multi_cap=15,
+        starter_deck=("double_move", "bomb_stone", "net_snare", "surge_stone", "ladder_maker", "calm_breath"),
+    ),
+    "fog_glass": BowlDef(
+        "fog_glass", "Fog-Glass Bowl", max_hearts=5, max_energy=3, base_draw=4, first_atari_stun=True,
+        starter_deck=("double_move", "bomb_stone", "time_freeze", "liberty_drain", "ladder_maker", "calm_breath"),
+    ),
+    "masters_slate": BowlDef(
+        "masters_slate", "Master's Slate Bowl", max_hearts=5, max_energy=3, base_draw=4, turn1_bonus_energy=2,
+        starter_deck=("double_move", "hoshi_awakening", "ko_provocation", "ladder_maker", "push_stone", "calm_breath"),
+    ),
 }
 
 
@@ -153,6 +179,24 @@ ENCOUNTERS: List[EncounterDef] = [
         [],
     ),
     EncounterDef(
+        "a1_c4", "Cross-Cut Courtyard", 1, "combat", 10, None,
+        [
+            (3, 3, "hunter", False), (4, 4, "hunter", False), (4, 5, "crawler", False),
+            (7, 2, "crawler", False), (7, 3, "crawler", False),
+        ],
+        [(3, 4), (4, 3), (2, 3), (6, 2), (6, 3)],
+        [],
+    ),
+    EncounterDef(
+        "a1_c5", "Corner Bamboo Den", 1, "combat", 10, None,
+        [
+            (1, 6, "eye_weaver", False), (1, 7, "eye_weaver", False), (2, 7, "eye_weaver", False),
+            (5, 2, "hunter", False), (6, 2, "hunter", False),
+        ],
+        [(0, 6), (2, 6), (3, 7), (5, 1), (6, 3)],
+        [],
+    ),
+    EncounterDef(
         "a1_elite", "The Twin Snakes", 1, "elite", 10, None,
         [
             (2, 2, "hunter", False), (2, 3, "hunter", False), (3, 3, "hunter", False),
@@ -206,6 +250,25 @@ ENCOUNTERS: List[EncounterDef] = [
         [(4, 4)],
     ),
     EncounterDef(
+        "a2_c4", "Crystal Ladder Rift", 2, "combat", 10, None,
+        [
+            (2, 2, "splitter", False), (3, 2, "splitter", False), (3, 3, "hunter", False),
+            (6, 6, "eye_weaver", False), (7, 5, "eye_weaver", False), (7, 6, "eye_weaver", False),
+        ],
+        [(1, 2), (2, 3), (4, 2), (5, 6), (6, 5)],
+        [(4, 5), (5, 4)],
+    ),
+    EncounterDef(
+        "a2_c5", "Prism Pincer", 2, "combat", 10, None,
+        [
+            (1, 3, "hunter", False), (1, 4, "hunter", False),
+            (2, 5, "ko_phantom", False), (3, 5, "ko_phantom", False),
+            (6, 2, "splitter", False), (6, 3, "splitter", False),
+        ],
+        [(2, 3), (2, 4), (4, 5), (5, 2), (7, 3)],
+        [(4, 4), (4, 2)],
+    ),
+    EncounterDef(
         "a2_elite", "Four-Corner Ambush", 2, "elite", 11, None,
         [
             # Four 2-stone Stone Hunter squads on C7, G7, C3, G3 star points
@@ -254,6 +317,24 @@ ENCOUNTERS: List[EncounterDef] = [
         [(4, 4), (7, 2)],
     ),
     EncounterDef(
+        "a3_c3", "Abyssal Twin Gates", 3, "combat", 10, None,
+        [
+            (1, 2, "golem", False), (1, 3, "golem", False), (2, 2, "golem", False), (2, 4, "golem", False),
+            (6, 5, "ko_phantom", False), (6, 6, "ko_phantom", False), (7, 6, "ko_phantom", False),
+        ],
+        [(3, 2), (3, 3), (5, 6)],
+        [(4, 3), (4, 5)],
+    ),
+    EncounterDef(
+        "a3_c4", "Obsidian Crossfire", 3, "combat", 10, None,
+        [
+            (1, 6, "eye_weaver", False), (1, 7, "eye_weaver", False), (2, 5, "eye_weaver", False), (2, 7, "eye_weaver", False),
+            (5, 2, "splitter", False), (5, 3, "splitter", False), (6, 2, "hunter", False),
+        ],
+        [(3, 6), (4, 2), (6, 3)],
+        [(4, 4), (3, 3)],
+    ),
+    EncounterDef(
         "a3_elite", "The Ko Twins", 3, "elite", 10, None,
         [
             # Two mirrored 5-stone connected Ko Phantom groups flanking central chasm D5-F5
@@ -287,15 +368,21 @@ DAN_CHALLENGE_BLACK = {
     "a1_c1": [(3, 3, "crawler", False)],
     "a1_c2": [(4, 5, "hunter", False)],
     "a1_c3": [(2, 1, "eye_weaver", False)],
+    "a1_c4": [(5, 5, "crawler", False)],
+    "a1_c5": [(2, 8, "eye_weaver", False)],
     "a1_elite": [(1, 3, "hunter", False)],
     "a1_boss": [(6, 3, "hunter", False)],
     "a2_c1": [(2, 3, "splitter", False)],
     "a2_c2": [(2, 3, "ko_phantom", False)],
     "a2_c3": [(6, 4, "hunter", False)],
+    "a2_c4": [(3, 4, "hunter", False)],
+    "a2_c5": [(2, 6, "ko_phantom", False)],
     "a2_elite": [(3, 3, "hunter", False)],
     "a2_boss": [(7, 5, "hunter", False)],
     "a3_c1": [(6, 4, "splitter", False)],
     "a3_c2": [(6, 6, "hunter", False)],
+    "a3_c3": [(1, 4, "golem", False)],
+    "a3_c4": [(6, 1, "hunter", False)],
     "a3_elite": [(2, 4, "ko_phantom", False)],
     "a3_boss": [(6, 3, "hunter", False)],
 }

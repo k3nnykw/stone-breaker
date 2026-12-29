@@ -1,7 +1,7 @@
 /**
  * Stone Breaker — Canonical Content Catalog.
- * 26 Magic Cards, 8 Enchanted Go Bowls, 16 Go Charms, 14 Encounters (3 Acts, 3 Elites, 3 Bosses),
- * and 3 Mystery Shrine Go Lore Events (matching sim/content.py & docs/02–04 verbatim).
+ * 26 Magic Cards, 8 Enchanted Go Bowls, 16 Go Charms, 20 Encounters (3 Acts, 3 Elites, 3 Bosses),
+ * 12 Minimax-Certified 5x5 Tsumego Vault Puzzles & 5 Mystery Shrine Events (1:1 with sim/content.py).
  */
 
 import { BLACK, CRACKED, WHITE, GoBoard } from './goBoard.js';
@@ -583,41 +583,207 @@ export const ACT_THEMES = {
   3: { name: 'Act III: Obsidian Sanctum', short: 'ACT III', biome: 'obsidian' },
 };
 
+export const ARCHETYPE_INFO = {
+  crawler: { name: 'Stone Crawler', rule: 'Expands steadily along open liberties toward the center.' },
+  hunter: { name: 'Stone Hunter', rule: 'Prioritizes putting your White stones in Atari or capturing them.' },
+  eye_weaver: { name: 'Eye-Weaver', rule: 'Focuses on closing True Eyes — 2 Eyes erupt for heavy damage!' },
+  splitter: { name: 'Void Splitter', rule: 'Jumps 2 spaces on even turns; blocking its primary cancels the split.' },
+  ko_phantom: { name: 'Ko Phantom', rule: 'Provokes tight Ko fights and recaptures unless blocked.' },
+  golem: { name: 'Obsidian Golem', rule: 'Heavy stone: acts on odd turns only (unless put in Atari).' },
+  boss_guard: { name: 'Boss Guard', rule: 'Shields the Boss Crown Core; shares its liberties when connected.' },
+  crown_core: { name: 'Boss Crown Core', rule: 'Blast & push immune — capture its entire group at 0 Go liberties!' },
+};
+
+const TSUMEGO_COLS = ['A', 'B', 'C', 'D', 'E'];
+const TSUMEGO_ROWS = [9, 8, 7, 6, 5];
+
+/**
+ * 12 Mathematically Sound Minimax-Certified 5x5 Corner Go Tsumego Puzzles (4 per Act).
+ * Certified under pure Go capture rules (passes >= 2 => Black lives, depth 26):
+ * every Black stone lies in 0..3 x 0..3, every White shell group has >=1 natural exterior liberty,
+ * Black lives if Black plays first, and every puzzle has 1 unique kill + 2 interior decoys.
+ */
+export const TSUMEGO_VAULT = [
+  // === ACT I (15 kyu — 3-Point Eye Spaces) ===
+  {
+    id: 'a1_straight_three', act: 1, name: 'Straight Three',
+    prompt: 'Five Black stones enclose a 3-point Straight Three along the top edge — find the sole vital point that denies Two Eyes!',
+    black: [[1, 0], [1, 1], [1, 2], [1, 3], [0, 3]],
+    white: [[2, 0], [2, 1], [2, 2], [2, 3], [1, 4], [0, 4]],
+    pocket: [[0, 0], [0, 1], [0, 2]],
+    candidates: [
+      { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: true },
+      { r: 0, c: 0, coord: 'A9', label: 'Play A9', correct: false },
+      { r: 0, c: 2, coord: 'C9', label: 'Play C9', correct: false },
+    ],
+  },
+  {
+    id: 'a1_side_three', act: 1, name: 'Corner Wall Three',
+    prompt: 'Black stretches a vertical 3-point eye space along the A-file — strike the center vital point to kill!',
+    black: [[0, 1], [1, 1], [2, 1], [3, 1], [3, 0]],
+    white: [[0, 2], [1, 2], [2, 2], [3, 2], [4, 1], [4, 0]],
+    pocket: [[0, 0], [1, 0], [2, 0]],
+    candidates: [
+      { r: 1, c: 0, coord: 'A8', label: 'Play A8', correct: true },
+      { r: 0, c: 0, coord: 'A9', label: 'Play A9', correct: false },
+      { r: 2, c: 0, coord: 'A7', label: 'Play A7', correct: false },
+    ],
+  },
+  {
+    id: 'a1_bent_three', act: 1, name: 'Corner Bent Three',
+    prompt: 'A classic 3-point Bent Three hugs the corner — occupy the bent corner vital point before Black splits two eyes!',
+    black: [[0, 2], [1, 1], [1, 2], [2, 0], [2, 1]],
+    white: [[0, 3], [1, 3], [2, 2], [3, 0], [3, 1]],
+    pocket: [[0, 0], [0, 1], [1, 0]],
+    candidates: [
+      { r: 0, c: 0, coord: 'A9', label: 'Play A9', correct: true },
+      { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: false },
+      { r: 1, c: 0, coord: 'A8', label: 'Play A8', correct: false },
+    ],
+  },
+  {
+    id: 'a1_corner_bend_inv', act: 1, name: 'Shifted Bent Three',
+    prompt: 'Black tucked a shifted Bent Three behind A9 — find the single bend intersection that kills the group!',
+    black: [[0, 0], [0, 3], [1, 0], [1, 2], [1, 3], [2, 0], [2, 1], [2, 2]],
+    white: [[0, 4], [1, 4], [2, 3], [3, 0], [3, 1], [3, 2]],
+    pocket: [[0, 1], [0, 2], [1, 1]],
+    candidates: [
+      { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: true },
+      { r: 0, c: 2, coord: 'C9', label: 'Play C9', correct: false },
+      { r: 1, c: 1, coord: 'B8', label: 'Play B8', correct: false },
+    ],
+  },
+  // === ACT II (12 kyu — 4- & 5-Point Nakade Shapes) ===
+  {
+    id: 'a2_pyramid_four', act: 2, name: 'Pyramid Four Nakade',
+    prompt: 'A classic 4-point Pyramid (T-shape) nakade sits in the corner — play the dead-center vital point before Black splits it!',
+    black: [[0, 0], [0, 2], [0, 3], [1, 3], [2, 0], [2, 1], [2, 2], [2, 3]],
+    white: [[0, 4], [1, 4], [2, 4], [3, 0], [3, 1], [3, 2], [3, 3]],
+    pocket: [[0, 1], [1, 0], [1, 1], [1, 2]],
+    candidates: [
+      { r: 1, c: 1, coord: 'B8', label: 'Play B8', correct: true },
+      { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: false },
+      { r: 1, c: 0, coord: 'A8', label: 'Play A8', correct: false },
+    ],
+  },
+  {
+    id: 'a2_side_pyramid', act: 2, name: 'Wall Pyramid Four',
+    prompt: 'A vertical Pyramid Four forms along the side wall — strike the unique central nexus to collapse Black’s eye space!',
+    black: [[0, 0], [0, 2], [1, 2], [2, 0], [2, 2], [3, 0], [3, 1], [3, 2]],
+    white: [[0, 3], [1, 3], [2, 3], [3, 3], [4, 0], [4, 1], [4, 2]],
+    pocket: [[0, 1], [1, 0], [1, 1], [2, 1]],
+    candidates: [
+      { r: 1, c: 1, coord: 'B8', label: 'Play B8', correct: true },
+      { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: false },
+      { r: 2, c: 1, coord: 'B7', label: 'Play B7', correct: false },
+    ],
+  },
+  {
+    id: 'a2_bulky_five', act: 2, name: 'Bulky Five Nakade',
+    prompt: 'The famous Bulky Five eye space! One precise nakade point kills the whole group — any edge slip lets Black live.',
+    black: [[0, 2], [0, 3], [1, 3], [2, 0], [2, 1], [2, 2], [2, 3]],
+    white: [[0, 4], [1, 4], [2, 4], [3, 0], [3, 1], [3, 2], [3, 3]],
+    pocket: [[0, 0], [0, 1], [1, 0], [1, 1], [1, 2]],
+    candidates: [
+      { r: 1, c: 1, coord: 'B8', label: 'Play B8', correct: true },
+      { r: 1, c: 2, coord: 'C8', label: 'Play C8', correct: false },
+      { r: 1, c: 0, coord: 'A8', label: 'Play A8', correct: false },
+    ],
+  },
+  {
+    id: 'a2_corner_l_group', act: 2, name: 'Corner L-Five Nakade',
+    prompt: 'Black encloses a 5-point vertical corner Bulky L-shape — read carefully to find the sole vital point that kills!',
+    black: [[0, 2], [1, 2], [2, 2], [2, 1], [3, 0], [3, 1], [3, 2]],
+    white: [[0, 3], [1, 3], [2, 3], [3, 3], [4, 0], [4, 1], [4, 2]],
+    pocket: [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0]],
+    candidates: [
+      { r: 1, c: 0, coord: 'A8', label: 'Play A8', correct: true },
+      { r: 1, c: 1, coord: 'B8', label: 'Play B8', correct: false },
+      { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: false },
+    ],
+  },
+  // === ACT III (10 kyu — Advanced 5- & 6-Point Nakade Shapes) ===
+  {
+    id: 'a3_cross_five', act: 3, name: 'Cross Five Nakade',
+    prompt: 'The legendary Cross Five (Flower Five) shape! Only the heart of the cross kills — any arm lets Black live with two eyes.',
+    black: [[0, 0], [0, 2], [0, 3], [1, 3], [2, 0], [2, 2], [2, 3], [3, 0], [3, 1], [3, 2], [3, 3]],
+    white: [[0, 4], [1, 4], [2, 4], [3, 4], [4, 0], [4, 1], [4, 2], [4, 3]],
+    pocket: [[0, 1], [1, 0], [1, 1], [1, 2], [2, 1]],
+    candidates: [
+      { r: 1, c: 1, coord: 'B8', label: 'Play B8', correct: true },
+      { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: false },
+      { r: 2, c: 1, coord: 'B7', label: 'Play B7', correct: false },
+    ],
+  },
+  {
+    id: 'a3_bulky_vert', act: 3, name: 'Vertical Bulky Five',
+    prompt: 'Black conceals an upright Bulky Five along the corner edge — strike the single interior vital point to deny two eyes!',
+    black: [[0, 2], [1, 2], [2, 2], [3, 0], [3, 1], [3, 2], [2, 0]],
+    white: [[0, 3], [1, 3], [2, 3], [3, 3], [4, 0], [4, 1], [4, 2]],
+    pocket: [[0, 0], [0, 1], [1, 0], [1, 1], [2, 1]],
+    candidates: [
+      { r: 1, c: 1, coord: 'B8', label: 'Play B8', correct: true },
+      { r: 1, c: 0, coord: 'A8', label: 'Play A8', correct: false },
+      { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: false },
+    ],
+  },
+  {
+    id: 'a3_flower_six', act: 3, name: 'Rabbity Six Nakade',
+    prompt: 'The famed 6-point Rabbity Six! Five interior points fail — only one exact nakade point destroys Black’s eye space!',
+    black: [[0, 0], [0, 3], [1, 3], [2, 0], [2, 2], [2, 3], [3, 0], [3, 1], [3, 2], [3, 3]],
+    white: [[0, 4], [1, 4], [2, 4], [3, 4], [4, 0], [4, 1], [4, 2], [4, 3]],
+    pocket: [[0, 1], [0, 2], [1, 0], [1, 1], [1, 2], [2, 1]],
+    candidates: [
+      { r: 1, c: 1, coord: 'B8', label: 'Play B8', correct: true },
+      { r: 1, c: 2, coord: 'C8', label: 'Play C8', correct: false },
+      { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: false },
+    ],
+  },
+  {
+    id: 'a3_flower_six_vert', act: 3, name: 'Corner Rabbity Six',
+    prompt: 'A rotated 6-point Rabbity Six guards the corner — pinpoint the sole central nexus to capture the entire group!',
+    black: [[0, 0], [0, 2], [0, 3], [1, 3], [2, 2], [2, 3], [3, 0], [3, 1], [3, 2], [3, 3]],
+    white: [[0, 4], [1, 4], [2, 4], [3, 4], [4, 0], [4, 1], [4, 2], [4, 3]],
+    pocket: [[0, 1], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1]],
+    candidates: [
+      { r: 1, c: 1, coord: 'B8', label: 'Play B8', correct: true },
+      { r: 1, c: 0, coord: 'A8', label: 'Play A8', correct: false },
+      { r: 2, c: 1, coord: 'B7', label: 'Play B7', correct: false },
+    ],
+  },
+].map(p => ({
+  ...p,
+  candidates: [...p.candidates].sort((a, b) => (a.r - b.r) || (a.c - b.c)),
+  cols: TSUMEGO_COLS,
+  rows: TSUMEGO_ROWS,
+}));
+
 export const MYSTERY_EVENTS = [
   {
     id: 'tsumego_slab',
     title: 'The Ancient Tsumego Slab',
-    icon: '🪨',
-    text: 'An overgrown mossy Go slab glows before you. Five Black stones enclose a 3-point Straight Three in the corner — find the 1-move vital point that denies Two Eyes!',
-    quizQuestion: 'Tap a glowing intersection on the stone slab (or select below) to kill Black’s corner eye space.',
-    tsumegoBoard: {
-      cols: ['A', 'B', 'C', 'D', 'E'],
-      rows: [9, 8, 7, 6, 5],
-      black: [[1, 0], [1, 1], [1, 2], [1, 3], [0, 3]],       // A8, B8, C8, D8, D9 (5 Black stones!)
-      white: [[2, 0], [2, 1], [2, 2], [2, 3], [1, 4], [0, 4]], // A7, B7, C7, D7, E8, E9 (6 White stones!)
-      candidates: [
-        { r: 0, c: 1, coord: 'B9', label: 'Play B9', correct: true },
-        { r: 0, c: 0, coord: 'A9', label: 'Play A9', correct: false },
-        { r: 2, c: 4, coord: 'E7', label: 'Play E7', correct: false },
-      ],
-    },
-    quizChoices: [
-      { label: 'Play B9', coord: 'B9', correct: true },
-      { label: 'Play A9', coord: 'A9', correct: false },
-      { label: 'Play E7', coord: 'E7', correct: false },
-    ],
+    text: 'An overgrown mossy Go slab glows before you. Solve the 1-move Go life-and-death puzzle to claim an ancient reward!',
+    tsumegoBoard: TSUMEGO_VAULT[0],
   },
   {
     id: 'cracked_goke',
     title: 'The Cracked Goke',
-    icon: '🏺',
     text: 'A fractured antique Go bowl hums with ancient sharpness. Offering a shard of your vitality will permanently sharpen two techniques in your deck.',
   },
   {
     id: 'traveling_9dan',
     title: 'The Traveling 9-Dan',
-    icon: '🧙',
     text: 'A wandering Go master sits beside a crystal lantern. "Show me your favorite scroll, apprentice — I can mirror it, or reforge a card into rare mastery."',
+  },
+  {
+    id: 'obsidian_forge',
+    title: 'The Obsidian Forge',
+    text: 'Molten gold simmers inside a dark basalt crucible. Sacrifice blood for a forged Rare+ scroll, pay Gold to temper a technique, or salvage spare coin.',
+  },
+  {
+    id: 'relic_peddler',
+    title: 'The Wandering Relic Peddler',
+    text: 'A lantern-lit merchant unpacks rare temple charms and sharpened scrolls along the cavern path. Pick one bargain for the climb ahead.',
   },
 ];
 

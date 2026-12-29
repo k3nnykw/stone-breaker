@@ -347,7 +347,8 @@ export class Canvas2DRenderer {
     const activeIntents = (state.intents || []).filter(it => !it.denied);
     activeIntents.forEach((it, idx) => {
       const p = geom.projectIntersection(it.row, it.col);
-      this._drawRedIntent(ctx, p, geom, it, idx + 1, activeIntents.length > 1, state.assistMode, t);
+      const isTenuki = Boolean(state.tenukiReadyIntentKeys && state.tenukiReadyIntentKeys.has(keyOf(it.row, it.col)));
+      this._drawRedIntent(ctx, p, geom, it, idx + 1, activeIntents.length > 1, state.assistMode, t, isTenuki);
     });
 
     // 9. Sculpted A++ 3D White & Volcanic Obsidian Black / Boss Demon Stones + Towering Crown Core Monolith!
@@ -492,7 +493,8 @@ export class Canvas2DRenderer {
     const activeIntents = (state.intents || []).filter(it => !it.denied);
     activeIntents.forEach((it, idx) => {
       const p = geom.projectIntersection(it.row, it.col);
-      this._drawRedIntent(ctx, p, geom, it, idx + 1, activeIntents.length > 1, state.assistMode, t);
+      const isTenuki = Boolean(state.tenukiReadyIntentKeys && state.tenukiReadyIntentKeys.has(keyOf(it.row, it.col)));
+      this._drawRedIntent(ctx, p, geom, it, idx + 1, activeIntents.length > 1, state.assistMode, t, isTenuki);
     });
 
     // Composite R10-certified 3D sculpted stone sprites + artisan infusion overlays synchronized with drop transform!
@@ -2303,7 +2305,7 @@ export class Canvas2DRenderer {
     ctx.restore();
   }
 
-  _drawRedIntent(ctx, p, geomOrPitch, intent, orderNum, showOrder, assistMode, t) {
+  _drawRedIntent(ctx, p, geomOrPitch, intent, orderNum, showOrder, assistMode, t, tenukiReady = false) {
     const geom = (geomOrPitch && typeof geomOrPitch === 'object') ? geomOrPitch : null;
     const isEyeThreat = intent.kind === 'eye' && Boolean(assistMode);
     const urgent = isEyeThreat || (intent.kind === 'capture' && Boolean(assistMode));
@@ -2379,6 +2381,39 @@ export class Canvas2DRenderer {
       ctx.font = '800 13px "Cinzel", "Lora", Georgia, serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(orderNum), bx, by + 0.5);
+    }
+
+    // Crisp Amber Tenuki Shield Badge (cached exact Tenuki-Ready signal — 0 false positives!)
+    if (tenukiReady && assistMode) {
+      const sx = -rad * 0.78;
+      const sy = -rad * 0.76 * planeAspectY;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.fillStyle = 'rgba(26, 15, 5, 0.95)';
+      ctx.beginPath();
+      ctx.moveTo(0, -10.5);
+      ctx.lineTo(8.8, -6.4);
+      ctx.lineTo(7.4, 2.8);
+      ctx.lineTo(0, 10.2);
+      ctx.lineTo(-7.4, 2.8);
+      ctx.lineTo(-8.8, -6.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#ffc857';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.strokeStyle = '#fff2c2';
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 4.4);
+      ctx.lineTo(0, -1.6);
+      ctx.lineTo(-3.4, -4.6);
+      ctx.moveTo(0, -1.6);
+      ctx.lineTo(3.4, -4.6);
+      ctx.stroke();
+      ctx.restore();
     }
     ctx.restore();
   }

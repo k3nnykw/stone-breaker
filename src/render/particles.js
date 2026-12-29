@@ -283,7 +283,25 @@ export class ParticleSystem {
         i % 2 === 0 ? '#ff3a52' : '#ff9d3b', 45, 1
       );
     }
-    this.addToast(cx, cy, `TWO-EYE ERUPTION! −${dmg} ♥`, '#ff5268');
+    if (dmg > 0) {
+      this.addToast(cx, cy, `TWO-EYE ERUPTION! −${dmg} ♥`, '#ff5268');
+    }
+  }
+
+  emitBossPhase2(cx, cy) {
+    this._triggerShake(420, 11);
+    this.triggerFlash('#ff6a38', 0.28, 2.1);
+    this._spawnRing(cx, cy, 18, 240, 0, 620, 'rgba(255, 112, 58, 0.94)', 7.5, false);
+    this._spawnRing(cx, cy, 14, 160, 70, 520, 'rgba(255, 206, 98, 0.85)', 4.5, true);
+    for (let i = 0; i < 24; i++) {
+      const ang = (Math.PI * 2 * i) / 24 + Math.random() * 0.2;
+      const spd = 95 + Math.random() * 190;
+      this._spawnParticle(
+        cx, cy, Math.cos(ang) * spd, Math.sin(ang) * spd,
+        3 + Math.random() * 4.5, 0, 6, 500 + Math.random() * 260,
+        i % 2 === 0 ? '#ff6a38' : '#ffd068', 40, 1
+      );
+    }
   }
 
   addToast(x, y, text, color = '#ffe599', dur = 1150, banner = false) {

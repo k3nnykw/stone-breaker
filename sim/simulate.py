@@ -26,6 +26,7 @@ from engine import (
     Group,
     Intent,
     StoneMeta,
+    apply_boss_phase2_enrage,
     apply_sente_denial,
     deny_group_intents,
     evaluate_two_eye_eruptions,
@@ -123,8 +124,8 @@ def generate_dungeon_map(rng: random.Random) -> List[List[MapNode]]:
                 if floor_num == 1:
                     enc = enc_by_act[1]["combat"][0]  # Courtyard Crawlers (a1_c1)
                 elif act == 1:
-                    # Floor 2/3 in Act I: Moss Ambush (a1_c2) or First Eye-Weaver (a1_c3)
-                    enc = enc_by_act[1]["combat"][1] if rng.random() < 0.55 else enc_by_act[1]["combat"][2]
+                    # Floor 2/3 in Act I: sample all remaining Act I combats (a1_c2..a1_c5)
+                    enc = rng.choice(enc_by_act[1]["combat"][1:])
                 else:
                     enc = rng.choice(enc_by_act[act]["combat"])
             elif ntype == "elite":
@@ -507,8 +508,10 @@ def simulate_room(
     policy: str,
     rng: random.Random,
     time_stone_available: bool = True,
+    difficulty: str = "standard",
 ) -> Dict:
-    board = build_board(enc)
+    pure_tenuki = difficulty == "dan"
+    board = build_board(enc, challenge=pure_tenuki)
     turn_limit = enc.turn_limit + (2 if "sandglass_pebble" in charms else 0)
     draw_pile = [CardInstance(c.card_id, c.upgraded, False) for c in deck]
     rng.shuffle(draw_pile)
@@ -527,7 +530,9 @@ def simulate_room(
     time_stone_consumed = False
     corner_heal_used = False
     bamboo_heal_used = False
+    phase2_triggered = False
     hoshi_used: Set[Tuple[int, int]] = set()
+    prev_sente_stunned_stones: Set[Tuple[int, int]] = set()
 
     # Persistent room trackers for cards, shape formations & Enemy-Phase delayed triggers
     surge_power_map: Dict[Tuple[int, int], int] = {}
@@ -628,6 +633,14 @@ def simulate_room(
         if check_victory():
             return room_result(won=True)
 
+        # Go-Legal Post-Status-Tick Boss Phase 2 Enrage (strictly before plan_enemy_intents()!)
+        if turn >= 2 and not phase2_triggered and enc.boss_id and hearts > 0:
+            crown_grp = next((bg for bg in board.get_groups(BLACK) if bg.has_crown), None)
+            if crown_grp is not None and (len(crown_grp.liberties) <= 3 or turn >= 3):
+                p2_res = apply_boss_phase2_enrage(board, enc.boss_id)
+                if p2_res.get("triggered"):
+                    phase2_triggered = True
+
         # Sync previously observed Go shapes at start of turn so charms trigger only on new formations
         observed_tigers_mouths.update(jaw for jaw, _ in find_tigers_mouths(board))
         observed_bamboo_joints.update(find_bamboo_joints(board))
@@ -661,6 +674,7 @@ def simulate_room(
         next_stone_mirror = False
 
         sente_this_turn = False
+        sente_stunned_group_id: Optional[int] = None
         sente_feather_used = False
         atari_bell_used = False
         bamboo_seal_used = False
@@ -672,11 +686,17 @@ def simulate_room(
         last_played_card: Optional[CardInstance] = None
 
         def deny_intents_at(r: int, c: int) -> bool:
-            nonlocal sente_denials, sente_this_turn, sente_feather_used, energy
+            nonlocal sente_denials, sente_this_turn, sente_stunned_group_id, sente_feather_used, energy
             sres = apply_sente_denial(intents, r, c)
             if sres["denied"]:
                 sente_denials += 1
                 sente_this_turn = True
+                if sente_stunned_group_id is None and sres["denied_intents"]:
+                    for dit in sres["denied_intents"]:
+                        srcs = dit.source_stones if dit.source_stones else (dit.source_stone,)
+                        if not any(s in prev_sente_stunned_stones for s in srcs):
+                            sente_stunned_group_id = dit.group_id
+                            break
                 if "sente_feather" in charms and not sente_feather_used:
                     sente_feather_used = True
                     energy += 1
@@ -1719,7 +1739,10 @@ def simulate_room(
             intents,
             martyr_active=martyr_active,
             snapback_mirror_available=("snapback_mirror" in charms and not snapback_mirror_used),
+            sente_stunned_group_id=(-999 if pure_tenuki else sente_stunned_group_id),
+            prev_sente_stunned_stones=(None if pure_tenuki else prev_sente_stunned_stones),
         )
+        prev_sente_stunned_stones = set() if pure_tenuki else set(eres.get("next_sente_stunned_stones", set()))
 
         # Snapback Mirror consumed -> return free copy of last played card at start of next turn!
         if eres["snapback_mirror_consumed"]:
@@ -1830,13 +1853,15 @@ def simulate_room(
     return room_result(won=False, soft_lock=True)
 
 
-def simulate_run(bowl_id: str, policy: str, seed: int) -> RunStats:
+def simulate_run(bowl_id: str, policy: str, seed: int, difficulty: str = "standard") -> RunStats:
     rng = random.Random(seed)
     bowl = BOWLS[bowl_id]
-    hearts = bowl.max_hearts
-    max_hearts = bowl.max_hearts
+    is_dan = difficulty == "dan"
+    max_hearts = max(3, bowl.max_hearts - 1) if is_dan else bowl.max_hearts
+    hearts = max_hearts
     gold = bowl.start_gold
-    deck = [CardInstance(cid) for cid in STARTER_DECK]
+    base_deck = bowl.starter_deck if bowl.starter_deck else tuple(STARTER_DECK)
+    deck = [CardInstance(cid) for cid in base_deck]
     for ec in bowl.extra_cards:
         deck.append(CardInstance(ec))
 
@@ -2171,6 +2196,7 @@ def simulate_run(bowl_id: str, policy: str, seed: int) -> RunStats:
         res = simulate_room(
             enc, bowl, deck, charms, hearts, max_hearts, policy, rng,
             time_stone_available=time_stone_available_act,
+            difficulty=difficulty,
         )
         if res.get("time_stone_consumed"):
             time_stone_available_act = False
@@ -2259,22 +2285,22 @@ def simulate_run(bowl_id: str, policy: str, seed: int) -> RunStats:
     )
 
 
-def _worker(args: Tuple[str, str, int]) -> RunStats:
-    bowl_id, policy, seed = args
-    return simulate_run(bowl_id, policy, seed)
+def _worker(args: Tuple[str, str, int, str]) -> RunStats:
+    bowl_id, policy, seed, difficulty = args
+    return simulate_run(bowl_id, policy, seed, difficulty=difficulty)
 
 
-def run_suite(runs_per_policy: int = 250, runs_per_bowl: int = 200) -> Dict:
+def run_suite(runs_per_policy: int = 250, runs_per_bowl: int = 200, difficulty: str = "standard") -> Dict:
     from concurrent.futures import ProcessPoolExecutor
     import os
 
-    report: Dict = {"policies": {}, "bowls": {}, "integrity": {"crashes": 0, "soft_locks": 0}}
+    report: Dict = {"difficulty": difficulty, "policies": {}, "bowls": {}, "integrity": {"crashes": 0, "soft_locks": 0}}
     workers = min(8, os.cpu_count() or 4)
 
     with ProcessPoolExecutor(max_workers=workers) as ex:
         # 1. Policy benchmark on Kaya Wood Bowl
         for pol in ("random", "novice", "tactical", "master"):
-            tasks = [("kaya", pol, 1000 + i * 17) for i in range(runs_per_policy)]
+            tasks = [("kaya", pol, 1000 + i * 17, difficulty) for i in range(runs_per_policy)]
             stats = list(ex.map(_worker, tasks))
             win_rate = sum(1 for s in stats if s.won) / len(stats)
             avg_floors = statistics.mean(s.floors_cleared for s in stats)
@@ -2307,7 +2333,7 @@ def run_suite(runs_per_policy: int = 250, runs_per_bowl: int = 200) -> Dict:
 
         # 2. All 8 Go Bowls under Tactical policy
         for bid in BOWLS:
-            tasks = [(bid, "tactical", 5000 + i * 29) for i in range(runs_per_bowl)]
+            tasks = [(bid, "tactical", 5000 + i * 29, difficulty) for i in range(runs_per_bowl)]
             stats = list(ex.map(_worker, tasks))
             win_rate = sum(1 for s in stats if s.won) / len(stats)
             avg_floors = statistics.mean(s.floors_cleared for s in stats)
@@ -2348,8 +2374,8 @@ def verify_lethal_sweep_boundaries() -> Dict[str, Dict]:
 
     # 1. 1-HP Start-of-Turn expired Anchor Stone with 0 Black stones (zombie check_victory trap)
     try:
-        def _build_anchor_zombie(enc: EncounterDef) -> GoBoard:
-            b = orig_build(enc)
+        def _build_anchor_zombie(enc: EncounterDef, challenge: bool = False) -> GoBoard:
+            b = orig_build(enc, challenge=challenge)
             b.grid[0][1] = CRACKED
             b.grid[1][0] = CRACKED
             b.set_stone(0, 0, WHITE, StoneMeta(anchor_turns=1))
@@ -2365,8 +2391,8 @@ def verify_lethal_sweep_boundaries() -> Dict[str, Dict]:
         results["start_of_turn_anchor_zombie"] = res_az
 
         # 2. 1-HP Start-of-Turn expired Anchor Stone with live Bamboo Joint + Bamboo Fortress (resurrection trap)
-        def _build_anchor_resurrect(enc: EncounterDef) -> GoBoard:
-            b = orig_build(enc)
+        def _build_anchor_resurrect(enc: EncounterDef, challenge: bool = False) -> GoBoard:
+            b = orig_build(enc, challenge=challenge)
             b.grid[0][1] = CRACKED
             b.grid[1][0] = CRACKED
             b.set_stone(0, 0, WHITE, StoneMeta(anchor_turns=1))
@@ -2434,5 +2460,6 @@ if __name__ == "__main__":
     else:
         r_pol = int(sys.argv[1]) if len(sys.argv) > 1 else 250
         r_bowl = int(sys.argv[2]) if len(sys.argv) > 2 else 200
-        rep = run_suite(r_pol, r_bowl)
+        diff = sys.argv[3] if len(sys.argv) > 3 else "standard"
+        rep = run_suite(r_pol, r_bowl, difficulty=diff)
         print(json.dumps(rep, indent=2))

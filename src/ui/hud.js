@@ -29,15 +29,19 @@ export function renderTopBar(run, combat, { onCharmTap, onSettings, activeNode =
 
   const gold = run.gold + (combat ? combat.goldEarned : 0);
   document.getElementById('hud-gold').innerHTML = `<img class="hud-icon" src="./assets/ui/coin_gold.webp" alt="" draggable="false" /><span>${gold}g</span>`;
+  const danChip = document.getElementById('hud-dan-chip');
+  if (danChip) danChip.classList.toggle('hidden', run.difficulty !== 'dan');
 
   const floorEl = document.getElementById('hud-floor');
   const displayFloor = Math.max(1, activeNode?.floor || run.currentFloor || 1);
   if (combat) {
     const actRoman = combat.encounter.act === 1 ? 'I' : (combat.encounter.act === 2 ? 'II' : 'III');
+    const turnsLeft = combat.turnLimit - combat.turn;
+    const urgentCls = turnsLeft <= 2 ? ' urgent' : '';
     if (isPortrait) {
-      floorEl.textContent = `ACT ${actRoman} · FLOOR ${displayFloor}/12 · TURN ${combat.turn}/${combat.turnLimit}`;
+      floorEl.textContent = `ACT ${actRoman} · FL ${displayFloor}/12 · T${combat.turn}/${combat.turnLimit}`;
     } else {
-      floorEl.innerHTML = `<span class="floor-line">ACT ${actRoman} · FLOOR ${displayFloor}/12</span><span class="turn-line">TURN ${combat.turn} / ${combat.turnLimit}</span>`;
+      floorEl.innerHTML = `<span class="floor-line">ACT ${actRoman} · FL ${displayFloor}/12</span><span class="turn-line${urgentCls}">TURN ${combat.turn} / ${combat.turnLimit}</span>`;
     }
   } else {
     const displayAct = activeNode?.act || run.act || 1;
@@ -79,9 +83,112 @@ export function syncBossBanner(combat) {
   return false;
 }
 
+/**
+ * Lightweight targeted sync for active buffs + Landscape/Portrait Black Stone Inspect swap.
+ * Updates ONLY #rail-buffs, #p-buffs, #p-inspect-banner, and #portrait-strip group visibility
+ * without tearing down #card-tray (so active iPad touch drags from cards are never canceled mid-gesture).
+ */
+export function syncInspectUI({ combat, isPortrait, pendingTouchPos, inspectedInfo = null, onDismissInspect = null }) {
+  const buffsEl = document.getElementById('rail-buffs');
+  const pBuffsEl = document.getElementById('p-buffs');
+  const portraitStrip = document.getElementById('portrait-strip');
+  if (!buffsEl || !pBuffsEl || !portraitStrip || !combat) return;
+
+  buffsEl.innerHTML = '';
+  pBuffsEl.innerHTML = '';
+  const buffs = [];
+  if (combat.infuseBomb) buffs.push({ text: 'Bomb (Throw-In)', short: 'BOMB', cls: 'gold' });
+  if (combat.infuseAnchorTurns > 0) buffs.push({ text: `Anchor (${combat.infuseAnchorTurns}T)`, short: `ANCHOR ${combat.infuseAnchorTurns}T`, cls: '' });
+  if (combat.infuseSurge > 0) buffs.push({ text: `Surge (+${combat.infuseSurge}E)`, short: `SURGE +${combat.infuseSurge}`, cls: '' });
+  if (combat.chainLightningActive) buffs.push({ text: 'Chain Lightning ON', short: 'CHAIN', cls: '' });
+  if (combat.koBreakerActive) buffs.push({ text: 'Ko Breaker ON', short: 'KO', cls: 'gold' });
+  if (combat.martyrActive) buffs.push({ text: "Martyr's Seal ON", short: 'SEAL', cls: 'gold' });
+  if (combat.grandSymmetryActive) buffs.push({ text: 'Symmetry Mirror', short: 'MIRROR', cls: 'gold' });
+
+  if (!isPortrait && inspectedInfo) {
+    const card = document.createElement('div');
+    card.className = 'inspect-card';
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
+    const statusTxt = inspectedInfo.stunnedTurns > 0 ? ` · FROZEN ${inspectedInfo.stunnedTurns}T` : '';
+    const eyeTxt = inspectedInfo.eyes > 0 ? ` · ${inspectedInfo.eyes} EYE${inspectedInfo.eyes > 1 ? 'S' : ''}` : '';
+    card.innerHTML = `
+      <div class="inspect-head">
+        <span class="inspect-name">${inspectedInfo.name}</span>
+        <span class="inspect-close" aria-label="Dismiss">✕</span>
+      </div>
+      <div class="inspect-stats">${inspectedInfo.liberties} LIB${inspectedInfo.liberties === 1 ? ' (ATARI)' : 'S'}${eyeTxt}${statusTxt}</div>
+      <div class="inspect-rule">${inspectedInfo.rule}</div>
+    `;
+    card.onclick = () => onDismissInspect?.();
+    card.onkeydown = (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        onDismissInspect?.();
+      }
+    };
+    buffsEl.appendChild(card);
+  } else {
+    for (const b of buffs) {
+      const tag = document.createElement('div');
+      tag.className = `buff-tag ${b.cls}`;
+      tag.textContent = b.text;
+      buffsEl.appendChild(tag);
+    }
+  }
+  for (const b of buffs) {
+    const pill = document.createElement('span');
+    pill.className = `strip-buff-pill ${b.cls}`;
+    pill.textContent = b.short;
+    pill.title = b.text;
+    pill.setAttribute('aria-label', b.text);
+    pBuffsEl.appendChild(pill);
+  }
+  pBuffsEl.classList.toggle('hidden', buffs.length === 0);
+  pBuffsEl.onscroll = () => syncCharmsFade(pBuffsEl);
+  syncCharmsFade(pBuffsEl);
+  requestAnimationFrame(() => syncCharmsFade(pBuffsEl));
+
+  const showConfirm = Boolean(pendingTouchPos);
+  const pInspectEl = document.getElementById('p-inspect-banner');
+  const showPortraitInspect = Boolean(isPortrait && inspectedInfo && !showConfirm);
+  const stripGroups = portraitStrip.querySelectorAll(':scope > .strip-group');
+  stripGroups.forEach(sg => {
+    if (sg.id === 'p-confirm-group') {
+      sg.classList.toggle('hidden', showPortraitInspect || !showConfirm);
+    } else if (sg.classList.contains('strip-left')) {
+      sg.classList.toggle('hidden', showPortraitInspect);
+    } else {
+      sg.classList.toggle('hidden', showPortraitInspect || showConfirm);
+    }
+  });
+  if (pInspectEl) {
+    pInspectEl.classList.toggle('hidden', !showPortraitInspect);
+    if (showPortraitInspect) {
+      const stTxt = inspectedInfo.stunnedTurns > 0 ? ` · FROZEN ${inspectedInfo.stunnedTurns}T` : '';
+      const eyTxt = inspectedInfo.eyes > 0 ? ` · ${inspectedInfo.eyes}E` : '';
+      pInspectEl.innerHTML = `
+        <span class="p-inspect-text">
+          <strong>${inspectedInfo.name}</strong>
+          <span class="p-inspect-stat">${inspectedInfo.liberties}L${eyTxt}${stTxt}</span>
+          <span class="p-inspect-rule">${inspectedInfo.rule}</span>
+        </span>
+        <span class="inspect-close" aria-label="Dismiss">✕</span>
+      `;
+      pInspectEl.onclick = () => onDismissInspect?.();
+      pInspectEl.onkeydown = (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          onDismissInspect?.();
+        }
+      };
+    }
+  }
+}
+
 export function renderCombatHUD({
   run, combat, geom, assistMode, selectedCardUid, pendingTouchPos,
-  tutorialStep, rendererBackend, handlers,
+  tutorialStep, inspectedInfo = null, handlers,
 }) {
   const isPortrait = geom.isPortrait;
   const compact = geom.compactCards ?? (geom.usableH <= 745);
@@ -100,16 +207,21 @@ export function renderCombatHUD({
   portraitStrip.classList.toggle('hidden', !isPortrait);
 
   const bowl = BOWLS[run.bowlId] || BOWLS.kaya;
-  const danSuffix = run.difficulty === 'dan' ? ' · DAN' : '';
+  const shortBowlName = bowl.name.replace(/\s+Bowl$/, '');
   const railBowlEl = document.getElementById('rail-bowl');
-  railBowlEl.innerHTML = `<img class="rail-bowl-img" src="./assets/bowls/${bowl.id}.webp" alt="${bowl.name}" draggable="false" /><span>${bowl.name}${danSuffix}</span>`;
+  railBowlEl.innerHTML = `<img class="rail-bowl-img" src="./assets/bowls/${bowl.id}.webp" alt="${bowl.name}" draggable="false" /><span>${shortBowlName}</span>`;
   document.getElementById('free-stone-val').textContent = String(combat.freeStones);
+  const freePillEl = document.getElementById('rail-free-stone');
+  if (freePillEl) {
+    const infusedEmpty = combat.freeStones === 0 && (combat.infuseBomb || combat.infuseAnchorTurns > 0 || combat.infuseSurge > 0);
+    freePillEl.classList.toggle('infused-empty', infusedEmpty);
+  }
   document.getElementById('energy-val').textContent = `${combat.energy}/${combat.maxEnergy}`;
 
   const gemsEl = document.getElementById('energy-gems');
   gemsEl.innerHTML = '';
-  const totalGems = Math.max(combat.maxEnergy, combat.energy);
-  for (let i = 0; i < totalGems; i++) {
+  const totalSockets = Math.min(5, Math.max(combat.maxEnergy, combat.energy));
+  for (let i = 0; i < totalSockets; i++) {
     const img = document.createElement('img');
     img.className = `gem-img${i < combat.energy ? ' lit' : ''}`;
     img.src = './assets/ui/energy_gem.webp';
@@ -117,35 +229,14 @@ export function renderCombatHUD({
     img.draggable = false;
     gemsEl.appendChild(img);
   }
-
-  // Active turn buffs (synced across Landscape rail and Portrait compact strip!)
-  const buffsEl = document.getElementById('rail-buffs');
-  const pBuffsEl = document.getElementById('p-buffs');
-  buffsEl.innerHTML = '';
-  pBuffsEl.innerHTML = '';
-  const buffs = [];
-  if (combat.infuseBomb) buffs.push({ text: 'Bomb Armed (Throw-In)', short: 'BOMB', cls: 'gold' });
-  if (combat.infuseAnchorTurns > 0) buffs.push({ text: `Anchor (${combat.infuseAnchorTurns}T)`, short: `ANCHOR ${combat.infuseAnchorTurns}T`, cls: '' });
-  if (combat.infuseSurge > 0) buffs.push({ text: `Surge (+${combat.infuseSurge}E)`, short: `SURGE +${combat.infuseSurge}`, cls: '' });
-  if (combat.chainLightningActive) buffs.push({ text: 'Chain Lightning ON', short: 'CHAIN', cls: '' });
-  if (combat.koBreakerActive) buffs.push({ text: 'Ko Breaker ON', short: 'KO', cls: 'gold' });
-  if (combat.martyrActive) buffs.push({ text: "Martyr's Seal ON", short: 'SEAL', cls: 'gold' });
-  if (combat.grandSymmetryActive) buffs.push({ text: 'Symmetry Mirror', short: 'MIRROR', cls: 'gold' });
-  for (const b of buffs) {
-    const tag = document.createElement('div');
-    tag.className = `buff-tag ${b.cls}`;
-    tag.textContent = b.text;
-    buffsEl.appendChild(tag);
-
-    const pill = document.createElement('span');
-    pill.className = `strip-buff-pill ${b.cls}`;
-    pill.textContent = b.short;
-    pill.title = b.text;
-    pill.setAttribute('aria-label', b.text);
-    pBuffsEl.appendChild(pill);
+  if (combat.energy > 5) {
+    const over = document.createElement('span');
+    over.className = 'energy-overflow-badge';
+    over.textContent = `+${combat.energy - 5}`;
+    gemsEl.appendChild(over);
   }
-  pBuffsEl.classList.toggle('hidden', buffs.length === 0);
 
+  // Active turn buffs OR zero-overlap Black Stone Inspect swap (single source of truth in syncInspectUI!)
   // Right rail controls (crisp readable labels on BOTH Landscape & Portrait!)
   const assistBtn = document.getElementById('btn-assist');
   const pAssistBtn = document.getElementById('p-btn-assist');
@@ -203,21 +294,39 @@ export function renderCombatHUD({
   pConfirm.onclick = handlers.onConfirmMove;
   pCancel.onclick = handlers.onCancelMove;
 
-  // End Turn button
+  // End Turn button (+ warm ready-to-end shimmer when Free Stone == 0 and no cards playable!)
   const endBtn = document.getElementById('btn-end-turn');
   const pEndBtn = document.getElementById('p-btn-end-turn');
   const lockEnd = Boolean(tutorialStep) || combat.status !== 'playing';
+  const anyPlayableCard = combat.hand.some(ci => {
+    const ec = combat.getCardEffectiveCost(ci);
+    if (ec > combat.energy) return false;
+    const vt = combat.getValidCardTargets(ci);
+    return vt === null || vt.length > 0;
+  });
+  const readyEnd = !lockEnd && combat.freeStones === 0 && !anyPlayableCard;
   endBtn.disabled = lockEnd;
   pEndBtn.disabled = lockEnd;
+  endBtn.classList.toggle('ready-end', readyEnd);
+  pEndBtn.classList.toggle('ready-end', readyEnd);
   endBtn.onclick = handlers.onEndTurn;
   pEndBtn.onclick = handlers.onEndTurn;
 
-  // Portrait badges (using certified 3D stone sprite!)
+  // Portrait badges (single-source #hud-dan-chip lives in #top-bar so #p-bowl displays full bowl name cleanly!)
   const pBowlEl = document.getElementById('p-bowl');
-  pBowlEl.textContent = bowl.name.replace(/\s+Bowl$/, '');
+  pBowlEl.innerHTML = `<span class="p-bowl-name">${shortBowlName}</span>`;
   pBowlEl.title = `${bowl.name} — ${bowl.tag}`;
   document.getElementById('p-free-stone').innerHTML = `<img class="strip-icon" src="./assets/ui/stone_white_3d.webp" alt="" draggable="false" /><span>${combat.freeStones}</span>`;
   document.getElementById('p-energy').innerHTML = `<img class="strip-icon" src="./assets/ui/energy_gem.webp" alt="" draggable="false" /><span>${combat.energy}/${combat.maxEnergy}</span>`;
+
+  // Sync Landscape/Portrait buffs & Black Stone Inspect slot cleanly without duplicating logic
+  syncInspectUI({
+    combat,
+    isPortrait,
+    pendingTouchPos,
+    inspectedInfo,
+    onDismissInspect: handlers.onDismissInspect,
+  });
 
   // Bottom Magic Card Hand Tray (Pass 6 10-Inch iPad Ornate Collectible Cards: 174x214 Std / 158x192 Cmp!)
   // Deeper bottom-bezel overlap with dynamic horizontal fan overlap (0 .tray-scroll clipping for 7 cards on 1024x768!)
@@ -290,8 +399,8 @@ export function computeCardFanLayout({ n, compact, isPortrait, stageW, usableW }
   const orbSize = compact ? 34 : 38;
   const costProtrude = compact ? 5 : 6;
   const maxNegOverlap = compact ? -78 : -94;
-  const blW = stageW <= 1040 ? 172 : 186;
-  const brW = stageW <= 1040 ? 138 : 148;
+  const blW = stageW <= 1040 ? 174 : 192;
+  const brW = stageW <= 1040 ? 140 : 156;
   const corridorW = isPortrait
     ? Math.max(240, usableW - 24)
     : Math.max(260, stageW - blW - brW - 16);

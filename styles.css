@@ -51,8 +51,8 @@
   --stage-l: 0px;
   --stage-r: 0px;
   --stage-w: 100vw;
-  --bl-w: 186px;
-  --br-w: 148px;
+  --bl-w: 192px;
+  --br-w: 156px;
   --topbar-h: 56px;
   --tray-h: 220px;
   --card-w: 174px;
@@ -60,11 +60,12 @@
   --card-overlap: 6px;
 }
 .app-root.narrow-ipad {
-  --bl-w: 172px;
-  --br-w: 138px;
+  --bl-w: 174px;
+  --br-w: 140px;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+input, textarea { user-select: text; -webkit-user-select: text; touch-action: manipulation; }
 
 html, body {
   margin: 0; padding: 0;
@@ -94,29 +95,20 @@ html, body {
 }
 
 /* ============================================================================
-   PASS 6 100% UNIFORM BESPOKE SCULPTED .WEBP HUD CHROME (ZERO CSS POLYGON BOXES!)
-   Every primary & secondary button, top-bar pill, gear frame, strip control,
-   crest header, and cost orb uses 2x-supersampled sculpted riveted stone/bronze .webp!
+   PASS 7 RETINA PURE-CSS SCULPTED OBSIDIAN & FORGED-GOLD TEMPLE CHROME
+   Zero stretched low-res border-image scaling artifacts at any iPad DPI!
    ============================================================================ */
-.btn, .rail-btn, .hud-pill,
+.btn, .rail-btn, .hud-pill, .icon-btn,
 .tut-skip-btn, .strip-btn, .strip-badge {
   position: relative;
-  border: 0 solid transparent;
-  border-radius: 0;
-  background: transparent;
-  border-image-source: url('./assets/ui/hud_btn_slate.webp');
-  border-image-slice: 36 fill;
-  border-image-width: 18px;
-  border-image-outset: 0;
-  border-image-repeat: stretch;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.78));
-}
-.icon-btn {
-  position: relative;
-  border: none;
-  border-radius: 0;
-  background: url('./assets/ui/hud_btn_gear_frame.webp') center / 100% 100% no-repeat;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.78));
+  border: 1.5px solid #d4a64e;
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(26, 36, 52, 0.96) 0%, rgba(13, 21, 32, 0.98) 54%, rgba(8, 14, 22, 0.99) 100%);
+  box-shadow:
+    0 5px 14px rgba(0, 0, 0, 0.74),
+    0 0 0 1px rgba(6, 9, 14, 0.92),
+    inset 0 1px 0 rgba(255, 240, 196, 0.34),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.72);
 }
 .bowl-card {
   position: relative;
@@ -201,6 +193,30 @@ html, body {
   gap: 8px;
   flex-shrink: 0;
 }
+.top-left-row2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dan-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid #ff7c88;
+  background: linear-gradient(180deg, #8e1f2d, #56111b);
+  color: #ffe8eb;
+  font-family: var(--serif);
+  font-weight: 900;
+  font-size: 11px;
+  letter-spacing: 0.65px;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 210, 216, 0.35), 0 2px 5px rgba(0, 0, 0, 0.65);
+}
 
 .hud-pill {
   display: inline-flex;
@@ -230,16 +246,22 @@ html, body {
   display: block;
   filter: drop-shadow(0 2px 5px rgba(215, 22, 46, 0.55));
 }
+.app-root.narrow-ipad .heart-icon {
+  width: 19px; height: 19px;
+}
 .hearts-num {
   font-family: var(--serif);
   font-weight: 800;
-  font-size: 17.5px;
+  font-size: 18px;
   color: #ffb8c0;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
 }
+.app-root.narrow-ipad .hearts-num {
+  font-size: 16.5px;
+}
 .hud-icon {
-  width: 22px; height: 22px;
+  width: 21px; height: 21px;
   object-fit: contain;
   display: block;
   filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.8));
@@ -259,10 +281,10 @@ html, body {
   letter-spacing: 0.45px;
 }
 
-/* PASS 5 FRAMELESS SCULPTED FLOATING CORNER COMBAT HUD (ZERO Hobbyist HTML Boxes! Matching assets/01 & 02 1:1!) */
+/* PASS 7 AAA SCULPTED FLOATING CORNER COMBAT HUD (Zero Overlap Across All 8 iPad Viewports!) */
 .app-root.combat-landscape .top-bar {
   height: auto;
-  padding: 6px 8px 0;
+  padding: 4px 8px 0;
   background: transparent;
   border-bottom: none;
   display: grid;
@@ -279,19 +301,43 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: 2px;
-  padding: 2px 10px 4px 4px;
-  background: radial-gradient(ellipse at 18% 24%, rgba(6, 10, 16, 0.62) 0%, rgba(6, 10, 16, 0.0) 76%);
+  max-width: 196px;
+  min-height: 58px;
+  max-height: 66px;
+  padding: 5px 10px 5px 9px;
+  border: 1.5px solid #d4a64e;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(22, 32, 46, 0.95) 0%, rgba(11, 18, 28, 0.97) 58%, rgba(7, 12, 20, 0.99) 100%);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(6, 9, 14, 0.92),
+    inset 0 1px 0 rgba(255, 240, 196, 0.34),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.72);
 }
-/* Strip rectangular chrome off Top-Left Hearts & Gold in Combat! */
+.app-root.narrow-ipad.combat-landscape .top-left {
+  max-width: 180px;
+  min-height: 54px;
+  max-height: 62px;
+  padding: 4px 8px;
+}
+.app-root.combat-landscape .top-left-row2 {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+/* Strip nested pill borders inside the unified Top-Left Vitality Plaque! */
 .app-root.combat-landscape #hud-hearts,
 .app-root.combat-landscape #hud-gold {
-  border-image: none;
+  border: none;
   background: transparent;
-  filter: none;
-  min-height: 28px;
-  padding: 0 2px;
-  gap: 6px;
+  box-shadow: none;
+  min-height: 24px;
+  padding: 0;
+  gap: 5px;
 }
 .app-root.combat-landscape .top-right {
   grid-row: 1;
@@ -299,59 +345,78 @@ html, body {
   justify-self: end;
   pointer-events: auto;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 5px;
 }
-/* Sculpted Diagonal-Pointed Forged-Bronze Top-Right Floor/Turn Ribbon (hud_ribbon_topright.webp!) */
+/* Sculpted Beveled Obsidian & Gold Top-Right Run Plaque (214x48px -> y=4..52px, +2px above TR.y!) */
 .app-root.combat-landscape .floor-pill {
-  border-image: none;
-  background: url('./assets/ui/hud_ribbon_topright.webp') center / 100% 100% no-repeat;
+  border: 1.5px solid #d8aa54;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(24, 34, 48, 0.96) 0%, rgba(12, 19, 30, 0.98) 54%, rgba(8, 13, 21, 0.99) 100%);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.80),
+    0 0 0 1px rgba(6, 9, 14, 0.92),
+    inset 0 1px 0 rgba(255, 240, 196, 0.36),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
   width: 214px;
-  min-height: 46px;
-  padding: 4px 12px 4px 26px;
-  gap: 1px;
-  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.78));
+  height: 48px;
+  min-height: 48px;
+  padding: 2px 12px;
+  gap: 0;
 }
 .app-root.narrow-ipad.combat-landscape .floor-pill {
   width: 194px;
-  padding: 4px 10px 4px 20px;
+  height: 46px;
+  min-height: 46px;
+  padding: 2px 10px;
 }
 .floor-line {
   font-family: var(--serif);
   font-weight: 800;
-  font-size: 14px;
-  line-height: 1.15;
-  color: #fff0c2;
-  letter-spacing: 0.3px;
-  text-shadow: 0 1px 4px #000;
+  font-size: 13.5px;
+  line-height: 1.1;
+  color: #f4dfad;
+  letter-spacing: 0.35px;
+  text-shadow: 0 1px 3px #000;
 }
 .turn-line {
   font-family: var(--serif);
-  font-weight: 800;
-  font-size: 14px;
-  line-height: 1.15;
-  color: #ffd372;
-  letter-spacing: 0.4px;
-  text-shadow: 0 1px 4px #000;
+  font-weight: 900;
+  font-size: 17px;
+  line-height: 1.1;
+  color: #ffe384;
+  letter-spacing: 0.45px;
+  text-shadow: 0 2px 5px #000;
+}
+.app-root.narrow-ipad.combat-landscape .turn-line {
+  font-size: 16px;
+}
+.turn-line.urgent {
+  color: #ff7c88;
+  animation: turnUrgentPulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes turnUrgentPulse {
+  from { color: #ff8c96; text-shadow: 0 0 6px rgba(255, 82, 98, 0.45), 0 1px 3px #000; }
+  to { color: #ffd0d5; text-shadow: 0 0 14px rgba(255, 68, 86, 0.92), 0 1px 3px #000; }
 }
 .app-root.combat-landscape .charms-strip {
   grid-row: 2;
   grid-column: 1;
   pointer-events: auto;
-  max-width: min(228px, 21vw);
-  gap: 6px;
-  padding: 2px 4px;
+  max-width: min(214px, 19.5vw);
+  gap: 5px;
+  padding: 0 4px;
 }
 .app-root.combat-landscape .left-rail {
   top: calc(var(--safe-t) + 124px);
   bottom: calc(var(--safe-b) + 8px);
 }
 .app-root.combat-landscape .right-rail {
-  top: calc(var(--safe-t) + 58px);
+  top: calc(var(--safe-t) + 56px);
   bottom: calc(var(--safe-b) + 8px);
 }
 /* Sculpted Double-Tier Obsidian & Bronze Boss Crest flush at top in Landscape (54px tall, matching assets/02!) */
@@ -514,10 +579,10 @@ html, body {
 }
 .right-rail {
   right: calc(var(--stage-r) + var(--safe-r) + 6px);
-  width: 216px;
+  width: 214px;
   align-items: flex-end;
 }
-.app-root.narrow-ipad .right-rail { width: 204px; }
+.app-root.narrow-ipad .right-rail { width: 196px; }
 
 .left-top-meta, .left-bottom-anchor, .right-top-controls, .right-bottom-anchor {
   display: flex;
@@ -526,25 +591,31 @@ html, body {
   pointer-events: auto;
 }
 .left-top-meta { width: 100%; align-items: flex-start; }
-.left-bottom-anchor { width: 100%; gap: 8px; padding-bottom: 4px; }
+.left-bottom-anchor { width: 100%; gap: 8px; padding-bottom: 2px; }
 .right-top-controls { width: 100%; align-items: stretch; gap: 6px; }
-.right-bottom-anchor { width: var(--br-w); align-items: flex-end; gap: 8px; padding-bottom: 4px; }
+.right-bottom-anchor { width: var(--br-w); align-items: flex-end; gap: 8px; padding-bottom: 2px; }
 
-/* Frameless antique Bowl crest at Top-Left (NO dark HTML box!) */
+/* Sculpted Framed Mini-Plaque Bowl Crest at Top-Left */
 .bowl-badge {
-  background: transparent;
+  max-width: 100%;
+  border: 1.5px solid rgba(212, 166, 78, 0.72);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(22, 32, 46, 0.92), rgba(10, 16, 25, 0.96));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.70), inset 0 1px 0 rgba(255, 240, 196, 0.26);
   font-family: var(--serif);
   color: #fae6b6;
   font-size: 14px;
+  line-height: 1.15;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 2px 6px 2px 2px;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.96);
+  padding: 4px 10px 4px 5px;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.96);
 }
+.app-root.narrow-ipad .bowl-badge { font-size: 13.5px; padding: 3px 8px 3px 4px; }
 .rail-bowl-img {
-  width: 34px; height: 34px;
+  width: 32px; height: 32px;
   border-radius: 50%;
   object-fit: cover;
   border: 2px solid #e2b154;
@@ -552,21 +623,36 @@ html, body {
   flex-shrink: 0;
 }
 
-/* Sculpted Concept-Art Bottom-Left Resource Bars with Protruding 3D White Stone & Energy Crystal! */
+/* Sculpted Hero Action Gauges (Bottom-Left <= 120px total: 50px Free Stone + 8px gap + 60px Energy) */
 .resource-pill {
   position: relative;
   width: 100%;
-  min-height: 44px;
-  padding: 5px 14px 5px 46px;
+  height: 50px;
+  min-height: 50px;
+  padding: 4px 10px 4px 48px;
   display: flex;
   align-items: center;
-  background: url('./assets/ui/hud_bar_resource.webp') center / 100% 100% no-repeat;
+  border: 1.5px solid #d8aa54;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(26, 36, 52, 0.96) 0%, rgba(13, 21, 32, 0.98) 54%, rgba(8, 13, 22, 0.99) 100%);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.82),
+    0 0 0 1px rgba(6, 9, 14, 0.92),
+    inset 0 1px 0 rgba(255, 240, 196, 0.36),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.75);
   overflow: visible;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.82));
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.free-stone-pill.infused-empty {
+  border-color: #ffb84d;
+  box-shadow:
+    0 0 14px rgba(255, 174, 62, 0.62),
+    0 6px 16px rgba(0, 0, 0, 0.82),
+    inset 0 0 12px rgba(255, 174, 62, 0.28);
 }
 .hud-stone-img, .hud-energy-orb {
   position: absolute;
-  left: -4px;
+  left: -5px;
   top: 50%;
   transform: translateY(-50%);
   width: 46px; height: 46px;
@@ -577,148 +663,290 @@ html, body {
 .app-root.narrow-ipad .hud-stone-img,
 .app-root.narrow-ipad .hud-energy-orb {
   width: 42px; height: 42px;
+  left: -4px;
 }
 .app-root.narrow-ipad .resource-pill {
-  padding: 4px 12px 4px 42px;
+  padding: 4px 8px 4px 42px;
 }
 .res-label {
   font-family: var(--serif);
   font-weight: 800;
-  font-size: 15px;
-  line-height: 1.1;
-  color: #f8ecd0;
+  font-size: 13.5px;
+  line-height: 1.05;
+  color: #f4e4bf;
   letter-spacing: 0.25px;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
   text-shadow: 0 1px 4px #000;
 }
-.res-label strong { color: #ffffff; font-size: 17px; }
-.app-root.narrow-ipad .res-label { font-size: 14px; }
-.energy-pill {
-  min-height: 56px;
-  padding-top: 7px;
-  padding-bottom: 7px;
+.free-stone-pill .res-label strong {
+  color: #ffffff;
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 900;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
 }
-.app-root.narrow-ipad .energy-pill {
-  min-height: 54px;
-  padding-top: 7px;
-  padding-bottom: 7px;
+.app-root.narrow-ipad .res-label { font-size: 12.5px; }
+.app-root.narrow-ipad .free-stone-pill .res-label strong { font-size: 20px; }
+.energy-pill {
+  height: 60px;
+  min-height: 60px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  border-color: #54c6e6;
 }
 .energy-body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
+  min-width: 0;
 }
 .energy-pill .res-label {
   color: #a6f6ff;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.0;
 }
 .energy-pill .res-label strong {
-  font-size: 15.5px;
+  color: #ffffff;
+  font-size: 19px;
+  font-weight: 900;
   line-height: 1.0;
 }
-.app-root.narrow-ipad .energy-pill .res-label { font-size: 13.5px; }
-.app-root.narrow-ipad .energy-pill .res-label strong { font-size: 15px; }
+.app-root.narrow-ipad .energy-pill .res-label { font-size: 12.5px; }
+.app-root.narrow-ipad .energy-pill .res-label strong { font-size: 17.5px; }
 .energy-gems { display: flex; gap: 3px; flex-wrap: nowrap; align-items: center; }
 .gem-img {
-  width: 15px; height: 15px;
+  width: 16px; height: 16px;
   object-fit: contain;
   opacity: 0.22;
   filter: grayscale(0.85) brightness(0.55);
   transition: opacity 0.16s ease, transform 0.16s ease, filter 0.16s ease;
+}
+.app-root.narrow-ipad .gem-img {
+  width: 15px; height: 15px;
 }
 .gem-img.lit {
   opacity: 1;
   filter: drop-shadow(0 0 5px rgba(82, 235, 255, 0.85));
   transform: scale(1.06);
 }
+.energy-overflow-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  min-width: 24px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #1b6580, #0d3a4e);
+  border: 1px solid #72eeff;
+  color: #eaffff;
+  font-family: var(--serif);
+  font-weight: 900;
+  font-size: 11px;
+  line-height: 1;
+  text-shadow: 0 1px 2px #000;
+}
 
 .buffs-list {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 5px;
-  max-height: 160px;
+  width: 100%;
+  max-width: 162px;
+  max-height: 164px;
   overflow-y: auto;
   scrollbar-width: none;
 }
 .buffs-list::-webkit-scrollbar { display: none; }
 .buff-tag {
-  background: rgba(14, 26, 38, 0.90);
-  border: 1.5px solid var(--cyan);
-  color: #ccf9ff;
-  border-radius: 6px;
-  padding: 4px 8px;
+  max-width: 100%;
+  background: linear-gradient(180deg, rgba(24, 38, 54, 0.96) 0%, rgba(12, 22, 34, 0.98) 58%, rgba(8, 15, 24, 0.99) 100%);
+  border: 1.5px solid #5ee2ff;
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(6, 9, 14, 0.90),
+    inset 0 1px 0 rgba(208, 250, 255, 0.32),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.65);
+  color: #dafaff;
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-family: var(--body-serif);
   font-size: 12.5px;
   font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.90);
   flex-shrink: 0;
 }
-.buff-tag.gold { border-color: var(--gold); color: #ffe99e; }
+.buff-tag.gold {
+  background: linear-gradient(180deg, rgba(42, 34, 18, 0.96) 0%, rgba(24, 19, 10, 0.98) 58%, rgba(16, 12, 7, 0.99) 100%);
+  border-color: var(--gold);
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(6, 9, 14, 0.90),
+    inset 0 1px 0 rgba(255, 240, 196, 0.36),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.65);
+  color: #ffeca6;
+}
+
+/* Landscape Zero-Overlap Single-Tap Black Stone Inspect Card (replaces #rail-buffs slot cleanly!) */
+.inspect-card {
+  width: 100%;
+  max-width: 162px;
+  padding: 7px 9px 8px;
+  border-radius: 10px;
+  border: 1.5px solid #e6b85c;
+  background: linear-gradient(180deg, rgba(24, 34, 48, 0.96), rgba(10, 16, 26, 0.98));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 240, 196, 0.34);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.inspect-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 3px;
+}
+.inspect-name {
+  font-family: var(--serif);
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1.15;
+  color: #ffe7a2;
+}
+.inspect-close {
+  font-size: 13px;
+  font-weight: 800;
+  color: #c8d6e4;
+  line-height: 1;
+}
+.inspect-stats {
+  font-family: var(--serif);
+  font-weight: 800;
+  font-size: 12px;
+  color: #7eeeff;
+  margin-bottom: 3px;
+}
+.inspect-rule {
+  font-size: 12.2px;
+  line-height: 1.25;
+  color: #e8f0f6;
+}
 
 .rail-btn {
   min-height: 44px;
   color: var(--text-main);
   font-family: var(--serif);
   font-weight: 800;
-  font-size: 14px;
-  letter-spacing: 0.4px;
+  font-size: 14.5px;
+  letter-spacing: 0.45px;
   cursor: pointer;
   padding: 0 10px;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
-  transition: transform 0.1s ease, filter 0.14s ease;
+  transition: transform 0.1s ease, filter 0.14s ease, border-color 0.14s ease;
 }
-.rail-btn:hover { filter: brightness(1.12); }
+.rail-btn:hover { filter: brightness(1.12); border-color: #ffe390; }
 .rail-btn:active { transform: scale(0.96); }
 .rail-btn:disabled { opacity: 0.52; cursor: not-allowed; filter: saturate(0.5); }
-.pile-row { display: grid; grid-template-columns: 0.88fr 1.12fr; gap: 6px; }
+.assist-tab { height: 44px; min-height: 44px; }
+.pile-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .app-root.narrow-ipad .pile-row { gap: 5px; }
+.pile-btn {
+  height: 46px;
+  min-height: 46px;
+  padding: 2px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+.pile-label {
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.5px;
+  color: #cfdce8;
+}
+.pile-num {
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #ffe69a;
+}
 .sub-action-row { display: flex; gap: 5px; justify-content: flex-end; }
-.small-btn { font-family: var(--serif); font-size: 13px; font-weight: 800; padding: 0 11px; letter-spacing: 0.05px; white-space: nowrap; }
+.small-btn { font-family: var(--serif); font-size: 13px; font-weight: 800; padding: 0 11px; letter-spacing: 0.15px; white-space: nowrap; }
 .app-root.narrow-ipad .small-btn { font-size: 12.5px; padding: 0 9px; }
 .accent-btn {
-  border-image-source: url('./assets/ui/hud_btn_cyan.webp');
+  border-color: #66e6ff;
+  background: linear-gradient(180deg, #1d556b 0%, #113548 52%, #0a2232 100%);
   color: #e6fcff;
 }
-.rail-btn.accent-btn { width: 100%; }
+.rail-btn.accent-btn { width: auto; padding: 0 14px; }
 
-/* Compact Side-by-Side Touch Confirm (<= 122px total, anchored right above END TURN — zero board collision!) */
+/* Compact Side-by-Side Touch Confirm (<= 112px total, anchored right above END TURN — zero 3D flank collision on 1080x810!) */
 .touch-confirm-box {
   display: flex;
   flex-direction: row;
-  gap: 5px;
-  width: 122px;
+  gap: 4px;
+  width: 112px;
   justify-content: flex-end;
 }
-.touch-confirm-box .confirm-btn { flex: 1 1 auto; min-width: 72px; font-size: 13px; padding: 0 8px; }
+.touch-confirm-box .confirm-btn { flex: 1 1 auto; min-width: 64px; font-size: 13px; padding: 0 6px; }
 .touch-confirm-box .cancel-btn { flex: 0 0 44px; width: 44px; min-width: 44px; font-size: 14px; padding: 0; }
 .confirm-btn {
-  border-image-source: url('./assets/ui/hud_btn_emerald.webp');
+  border-color: #5ef2c2;
+  background: linear-gradient(180deg, #1d6b56 0%, #114739 52%, #0a2f26 100%);
   color: #ecfffa;
 }
 .cancel-btn {
-  border-image-source: url('./assets/ui/hud_btn_crimson.webp');
+  border-color: #ff7582;
+  background: linear-gradient(180deg, #7e222e 0%, #52141e 52%, #350c13 100%);
   color: #ffe8eb;
 }
 
-/* Sculpted Forged-Gold END TURN Royal Crest (hud_btn_endturn.webp!) */
+/* Sculpted Forged-Gold END TURN Royal Seal (156x56px Std / 140x52px Narrow!) */
 .end-turn-btn {
   position: relative;
-  border: none;
-  border-image: none;
+  border: 2px solid #ffe494;
+  border-radius: 12px;
   width: 100%;
-  min-height: 52px;
-  padding: 0 14px;
-  background: url('./assets/ui/hud_btn_endturn.webp') center / 100% 100% no-repeat;
-  color: #fffbe8;
+  height: 56px;
+  min-height: 56px;
+  padding: 0 12px;
+  background: linear-gradient(180deg, #ebc05e 0%, #c08328 48%, #8f5714 100%);
+  box-shadow:
+    0 7px 18px rgba(0, 0, 0, 0.84),
+    0 0 0 1px rgba(24, 12, 2, 0.94),
+    inset 0 1.5px 0 rgba(255, 250, 224, 0.68),
+    inset 0 -3px 6px rgba(58, 28, 4, 0.72);
+  color: #fffcf0;
   font-family: var(--serif);
   font-weight: 900;
-  font-size: 15.5px;
-  letter-spacing: 0.85px;
+  font-size: 17.5px;
+  letter-spacing: 0.75px;
   text-shadow: 0 2px 5px rgba(38, 16, 2, 0.95);
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.85));
 }
-.app-root.narrow-ipad.combat-landscape .end-turn-btn { font-size: 14.5px; }
+.app-root.narrow-ipad.combat-landscape .end-turn-btn {
+  height: 52px;
+  min-height: 52px;
+  font-size: 16px;
+}
+.end-turn-btn.ready-end {
+  animation: endTurnShimmer 1.35s ease-in-out infinite alternate;
+}
+@keyframes endTurnShimmer {
+  from { box-shadow: 0 7px 18px rgba(0, 0, 0, 0.84), 0 0 10px rgba(255, 214, 96, 0.45), inset 0 1.5px 0 rgba(255, 250, 224, 0.75); }
+  to { box-shadow: 0 7px 20px rgba(0, 0, 0, 0.88), 0 0 22px rgba(255, 224, 118, 0.95), inset 0 1.5px 0 rgba(255, 254, 240, 0.92); }
+}
 
 /* Portrait Status Strip (60px above card tray + 16px clearance so card cost orbs never touch strip!) */
 .portrait-strip {
@@ -769,38 +997,116 @@ html, body {
   color: #f8e4b0;
   font-size: 13px;
   font-weight: 700;
-  max-width: 130px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 176px;
+  overflow: hidden;
+}
+.p-bowl-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.p-inspect-banner {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1.5px solid #e6b85c;
+  background: linear-gradient(180deg, rgba(24, 34, 48, 0.96), rgba(10, 16, 26, 0.98));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+.p-inspect-text {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  font-size: 13.5px;
+  color: #eef5fa;
+}
+.p-inspect-rule {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.p-inspect-text strong {
+  font-family: var(--serif);
+  color: #ffe7a2;
+  flex-shrink: 0;
+}
+.p-inspect-stat {
+  font-family: var(--serif);
+  font-weight: 800;
+  font-size: 12.5px;
+  color: #7eeeff;
+  flex-shrink: 0;
 }
 .strip-buffs {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 1 1 56px;
+  min-width: 48px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
 }
 .strip-buffs::-webkit-scrollbar { display: none; }
+.strip-buffs.fade-right {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 16px), transparent 100%);
+}
+.strip-buffs.fade-left {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 16px, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 16px, #000 100%);
+}
+.strip-buffs.fade-left.fade-right {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 16px, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 16px, #000 calc(100% - 16px), transparent 100%);
+}
 .strip-buff-pill {
   flex: 0 0 auto;
   height: 30px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: rgba(24, 38, 52, 0.94);
-  border: 1px solid var(--cyan);
-  color: #c4f8ff;
-  font-size: 12.5px;
-  font-weight: 700;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(24, 38, 54, 0.96) 0%, rgba(12, 22, 34, 0.98) 58%, rgba(8, 15, 24, 0.99) 100%);
+  border: 1.5px solid #5ee2ff;
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.68),
+    0 0 0 1px rgba(6, 9, 14, 0.88),
+    inset 0 1px 0 rgba(208, 250, 255, 0.30),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.60);
+  color: #dafaff;
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.90);
   display: inline-flex;
   align-items: center;
   gap: 3px;
   white-space: nowrap;
 }
-.strip-buff-pill.gold { border-color: var(--gold); color: #ffe799; }
+.strip-buff-pill.gold {
+  background: linear-gradient(180deg, rgba(42, 34, 18, 0.96) 0%, rgba(24, 19, 10, 0.98) 58%, rgba(16, 12, 7, 0.99) 100%);
+  border-color: var(--gold);
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.68),
+    0 0 0 1px rgba(6, 9, 14, 0.88),
+    inset 0 1px 0 rgba(255, 240, 196, 0.34),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.60);
+  color: #ffeca6;
+}
 .energy-text { color: var(--cyan); }
 .strip-btn {
   flex: 0 0 auto;
@@ -819,30 +1125,40 @@ html, body {
   padding: 0;
 }
 .portrait-strip .end-turn-btn {
-  border-image: none;
   width: auto;
+  height: 44px;
   margin-top: 0;
   min-height: 44px;
   font-family: var(--serif);
   font-weight: 900;
   font-size: 14px;
-  padding: 0 18px;
+  padding: 0 16px;
 }
-@media (max-width: 760px) {
+@media (max-width: 840px) {
   .portrait-strip { padding: 6px 8px; gap: 5px; }
   .strip-group { gap: 4px; }
-  .strip-badge { padding: 0 8px; font-size: 13.5px; }
-  .bowl-strip-badge { max-width: 110px; font-size: 12.5px; }
-  .strip-btn { padding: 0 8px; font-size: 12.5px; }
+  .strip-badge { padding: 0 7px; font-size: 13px; }
+  .bowl-strip-badge { max-width: 170px; font-size: 12.5px; }
+  .strip-btn { padding: 0 8px; font-size: 12px; }
+  .portrait-strip .end-turn-btn { padding: 0 12px; font-size: 13px; }
+}
+@media (max-width: 780px) {
+  .portrait-strip { padding: 6px 6px; gap: 4px; }
+  .strip-group { gap: 3px; }
+  .strip-badge { padding: 0 6px; font-size: 12.5px; gap: 4px; }
+  .strip-icon { width: 17px; height: 17px; }
+  .bowl-strip-badge { max-width: 164px; font-size: 12px; }
+  .strip-btn { padding: 0 6px; font-size: 11.5px; }
+  .portrait-strip .end-turn-btn { padding: 0 10px; font-size: 12.5px; }
 }
 @media (max-width: 600px) {
   .bowl-strip-badge { max-width: 88px; }
 }
 
 /* ============================================================================
-   PASS 5 10-INCH IPAD ORNATE COLLECTIBLE MAGIC CARDS (152x186 Std / 142x172 Cmp)
+   PASS 6/7 10-INCH IPAD ORNATE COLLECTIBLE MAGIC CARDS (174x214 Std / 158x192 Cmp)
    4 Bespoke Archetype .webp Frames + Warm Cream Arched Dark-Ink Title Ribbon
-   + 13.0pt/12.2pt Body Text + Protruding Crystal Cost Orb + Dynamic Fan Overlap!
+   + 15.2pt/14.0pt Lora Body Text + Protruding Crystal Cost Orb + Dynamic Fan Overlap!
    ============================================================================ */
 .card-tray {
   position: absolute;
@@ -1214,22 +1530,201 @@ html, body {
   cursor: pointer;
   transition: transform 0.12s ease, filter 0.14s ease;
 }
-.btn:hover { filter: brightness(1.12) drop-shadow(0 5px 12px rgba(0, 0, 0, 0.85)); }
+.btn:hover { filter: brightness(1.12); border-color: #ffe494; }
 .btn:active { transform: scale(0.965); }
 .btn.primary {
-  border-image-source: url('./assets/ui/hud_btn_gold.webp');
+  border-color: #ffe494;
+  background: linear-gradient(180deg, #ebc05e 0%, #c08328 48%, #8f5714 100%);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.80),
+    0 0 0 1px rgba(24, 12, 2, 0.92),
+    inset 0 1.5px 0 rgba(255, 250, 224, 0.65),
+    inset 0 -2px 6px rgba(58, 28, 4, 0.68);
   color: #fffcf0;
   text-shadow: 0 2px 5px rgba(34, 14, 2, 0.96);
 }
 .btn.cyan {
-  border-image-source: url('./assets/ui/hud_btn_cyan.webp');
+  border-color: #66e6ff;
+  background: linear-gradient(180deg, #1d556b 0%, #113548 52%, #0a2232 100%);
   color: #eaffff;
 }
 .btn.danger {
-  border-image-source: url('./assets/ui/hud_btn_crimson.webp');
+  border-color: #ff7582;
+  background: linear-gradient(180deg, #7e222e 0%, #52141e 52%, #350c13 100%);
   color: #ffebee;
 }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; filter: saturate(0.4); }
+
+/* Bowl Picker Inline Seed Control & 16-Medal Completion Badges */
+.bowl-picker .cta-row {
+  align-items: center;
+  gap: 10px;
+}
+.bowl-picker .cta-row .btn {
+  padding: 0 18px;
+}
+.seed-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 2px 2px 2px 10px;
+  border-radius: 9px;
+  border: 1.5px solid #d4a64e;
+  background: linear-gradient(180deg, rgba(16, 24, 36, 0.96), rgba(9, 15, 24, 0.99));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 240, 196, 0.25);
+}
+.seed-label {
+  font-family: var(--serif);
+  font-weight: 800;
+  font-size: 12.5px;
+  letter-spacing: 0.7px;
+  color: #e8cf90;
+}
+.seed-input {
+  width: 68px;
+  height: 38px;
+  border: 1px solid rgba(212, 166, 78, 0.55);
+  border-radius: 6px;
+  background: rgba(5, 10, 16, 0.92);
+  color: #fff3c4;
+  font-family: var(--serif);
+  font-weight: 900;
+  font-size: 15px;
+  letter-spacing: 1.4px;
+  text-align: center;
+  text-transform: uppercase;
+  outline: none;
+}
+.seed-input:focus {
+  border-color: #ffe384;
+  box-shadow: 0 0 8px rgba(255, 224, 112, 0.45);
+}
+.seed-reroll-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 7px;
+  border: 1px solid rgba(102, 230, 255, 0.55);
+  background: linear-gradient(180deg, #1b495c, #0f2c3c);
+  box-shadow: inset 0 1px 0 rgba(208, 250, 255, 0.32), inset 0 -2px 4px rgba(0, 0, 0, 0.55);
+  color: #d6f9ff;
+  font-size: 18px;
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.seed-reroll-btn:hover { filter: brightness(1.16); }
+.bowl-medals {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 20px;
+}
+.medal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--serif);
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+}
+.medal-badge.std {
+  background: rgba(246, 203, 100, 0.18);
+  border: 1px solid #f0c45c;
+  color: #ffe89e;
+}
+.medal-badge.dan {
+  background: rgba(220, 56, 78, 0.22);
+  border: 1px solid #ff7c88;
+  color: #ffd5da;
+}
+.medal-badge.unearned {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(212, 166, 78, 0.28);
+  color: rgba(226, 236, 244, 0.42);
+}
+
+/* Shrine / Forge Before -> After (+) Upgrade Diff Strip */
+.draft-row.picker-row {
+  align-items: stretch;
+}
+.upgrade-diff-strip {
+  width: 100%;
+  max-width: 182px;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(82, 235, 255, 0.55);
+  background: linear-gradient(180deg, rgba(12, 32, 46, 0.94), rgba(8, 20, 32, 0.98));
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.28;
+  color: #d6f8ff;
+}
+.upgrade-diff-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 3px;
+}
+.diff-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(82, 235, 255, 0.18);
+  border: 1px solid rgba(102, 230, 255, 0.65);
+  color: #9bf6ff;
+  font-family: var(--serif);
+  font-weight: 800;
+  font-size: 11px;
+}
+.diff-chip.gold {
+  background: rgba(246, 203, 100, 0.18);
+  border-color: #f4c864;
+  color: #ffe99e;
+}
+.upgrade-diff-text {
+  color: #ecfcff;
+  font-weight: 600;
+}
+
+/* Tsumego Tier Badge & Hard Step-Up Row */
+.tsumego-tier-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.tsumego-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--serif);
+  font-weight: 800;
+  font-size: 11.5px;
+  letter-spacing: 0.5px;
+  border: 1px solid #f0c45c;
+  background: rgba(246, 203, 100, 0.16);
+  color: #ffe99e;
+}
+.tsumego-tier-pill.hard {
+  border-color: #ff7c88;
+  background: rgba(220, 56, 78, 0.22);
+  color: #ffd5da;
+}
 
 /* GOTY Full-Bleed Title Screen with Bespoke Sculpted Emblem Logo */
 .title-stage {
@@ -1919,6 +2414,9 @@ html, body {
   .sculpted-card {
     width: 168px;
     height: 204px;
+  }
+  .upgrade-diff-strip {
+    max-width: 168px;
   }
   .sculpted-card .card-cost { width: 34px; height: 34px; font-size: 18px; top: -5px; left: -5px; }
   .sculpted-card .card-art-window { top: 7px; left: 7px; right: 7px; height: 64px; }

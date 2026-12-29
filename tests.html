@@ -11,10 +11,14 @@
 import {
   BLACK, BOARD_CACHE_STATS, CRACKED, EMPTY, WHITE, GoBoard, parseCoord,
   planEnemyIntents, applySenteDenial, resolveEnemyIntents, evaluateTwoEyeEruptions,
+  applyBossPhase2Enrage, findFallbackLiberty, keyOf,
 } from './src/engine/goBoard.js';
-import { BOWLS, CARDS, CHARMS, ENCOUNTERS, MYSTERY_EVENTS, buildBoardFromEncounter } from './src/engine/content.js';
+import { BOWLS, CARDS, CHARMS, ENCOUNTERS, MYSTERY_EVENTS, TSUMEGO_VAULT, buildBoardFromEncounter } from './src/engine/content.js';
 import { CombatState } from './src/engine/combat.js';
-import { createNewRun, generateDungeonMap, getEncounterById } from './src/engine/runManager.js';
+import {
+  createNewRun, generateDungeonMap, getEncounterById, hashSeed, normalizeSeedCode,
+  pickTsumegoPuzzle, rollCardOffers, rollMerchantStock, rollMysteryEvent,
+} from './src/engine/runManager.js';
 import { TutorialController } from './src/engine/tutorial.js';
 import { computeBoardGeometry, getStone3DParams, PINHOLE_D_MULT, MAX_THETA_DEG, MIN_ROW9_HIT_PT } from './src/render/renderer.js';
 import { computeCardFanLayout } from './src/ui/hud.js';
@@ -115,13 +119,14 @@ test('6. Void Sparks block Black only (never choke White)', () => {
   assert(b.canPlace(4, 5, WHITE).ok, 'White can play on and consume Void Spark');
 });
 
-test('7. Content counts exact (26 cards, 8 bowls, 16 charms, 20 encounters, 3 mystery events & Master Slate)', () => {
+test('7. Content counts exact (26 cards, 8 bowls, 16 charms, 20 encounters, 5 mystery events, 12 tsumego & Master Slate)', () => {
   eq(Object.keys(CARDS).length, 26);
   eq(Object.keys(BOWLS).length, 8);
   eq(Object.keys(CHARMS).length, 16);
   eq(ENCOUNTERS.length, 20);
-  eq(MYSTERY_EVENTS.length, 3);
-  assert(MYSTERY_EVENTS.every(ev => ev.id && ev.title && ev.text), 'All 3 Mystery Events populated');
+  eq(MYSTERY_EVENTS.length, 5);
+  eq(TSUMEGO_VAULT.length, 12);
+  assert(MYSTERY_EVENTS.every(ev => ev.id && ev.title && ev.text), 'All 5 Mystery Events populated');
   eq(BOWLS.masters_slate.forceMaster, true, "Master's Slate Bowl must lock Master Mode");
   eq(Object.values(BOWLS).filter(b => b.forceMaster).length, 1, 'Only Master Slate locks Master Mode');
 });
@@ -238,10 +243,10 @@ test('10. Pass 5 38-deg Adaptive Pinhole Math (D_MULT=1.78), Oblate 3D Stones, i
       const trayH = geom.compactCards ? 200 : 220;
       const trayBot = geom.playBot + trayH;
       const stageW = geom.stage?.stageW ?? geom.usableW;
-      const trayLeft = (geom.stage?.stageL ?? 0) + (stageW <= 1040 ? 172 : 186) + 8;
-      const trayRight = (geom.stage?.stageL ?? 0) + stageW - (stageW <= 1040 ? 138 : 148) - 8;
-      const railLeftMaxX = (geom.stage?.stageL ?? 0) + 6 + (stageW <= 1040 ? 172 : 186);
-      const railRightMinX = (geom.stage?.stageL ?? 0) + stageW - 6 - (stageW <= 1040 ? 138 : 148);
+      const trayLeft = (geom.stage?.stageL ?? 0) + (stageW <= 1040 ? 174 : 192) + 8;
+      const trayRight = (geom.stage?.stageL ?? 0) + stageW - (stageW <= 1040 ? 140 : 156) - 8;
+      const railLeftMaxX = (geom.stage?.stageL ?? 0) + 6 + (stageW <= 1040 ? 174 : 192);
+      const railRightMinX = (geom.stage?.stageL ?? 0) + stageW - 6 - (stageW <= 1040 ? 140 : 156);
       for (let n = 1; n <= 7; n++) {
         const fan = computeCardFanLayout({ n, compact: geom.compactCards, isPortrait: false, stageW, usableW: geom.usableW });
         if (n === 7) assert(!fan.needsScroll, `7-card hand must not require scroll on ${w}x${h}`);
@@ -882,6 +887,185 @@ test('19. Anti-Stunlock (1-Turn Tenuki Adaptation), Dan Challenge Full Tenuki, 8
   assert(obsRun.deck.some(c => c.cardId === 'forked_atari') && obsRun.deck.some(c => c.cardId === 'surge_stone'), 'Obsidian starts with Forked Atari & Surge Stone');
   const porcRun = createNewRun('porcelain', 1905);
   assert(porcRun.deck.some(c => c.cardId === 'snapback_trap') && porcRun.deck.some(c => c.cardId === 'warikomi_wedge'), 'Porcelain starts with Snapback Trap & Warikomi Wedge');
+});
+
+test('20. Pass 7: 12/12 Exact-Minimax Tsumego Vault, Shared Seed & Undo Determinism, Boss Phase 2 Fairness Guard & Tenuki Exactness', () => {
+  // 20a. Fail-Closed Explicit-Pocket Alpha-Beta Minimax Proof for ALL 12 Tsumego Vault Puzzles!
+  function buildTsumegoBoard(pz) {
+    const b = new GoBoard();
+    for (const [r, c] of pz.black) b.setStone(r, c, BLACK);
+    for (const [r, c] of pz.white) b.setStone(r, c, WHITE);
+    b.clearKo();
+    return b;
+  }
+  function solveTsumego(board, pocket, turn, depth, alpha, beta, passes, tt, pathSet) {
+    const bGroups = board.getGroups(BLACK);
+    if (bGroups.length === 0) return 1;
+    if (bGroups.some(g => board.isLivingTwoEye(g))) return -1;
+    if (passes >= 2) return -1; // SOUND: Black still on board after double pass = survived/seki, NOT dead!
+    if (depth <= 0) return 0;
+
+    const koStr = board.koPoint ? `${board.koPoint[0]},${board.koPoint[1]},${board.koColor}` : '-';
+    let bHash = '';
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) bHash += board.grid[r][c];
+    const stateKey = `${bHash}|${turn}|${koStr}|${passes}`;
+    if (pathSet.has(stateKey)) return -1;
+    const cached = tt.get(stateKey);
+    if (cached && cached.depth >= depth) {
+      if (cached.flag === 0) return cached.val;
+      if (cached.flag === 1 && cached.val >= beta) return cached.val;
+      if (cached.flag === 2 && cached.val <= alpha) return cached.val;
+    }
+
+    pathSet.add(stateKey);
+    const origAlpha = alpha;
+    const origBeta = beta;
+    const moves = [];
+    for (const [r, c] of pocket) {
+      if (board.grid[r][c] === EMPTY && board.canPlace(r, c, turn).ok) moves.push([r, c]);
+    }
+    let best = turn === WHITE ? -2 : 2;
+    let sawUnresolved = false;
+
+    const evalChild = (nb, nextPasses) =>
+      solveTsumego(nb, pocket, turn === WHITE ? BLACK : WHITE, depth - 1, alpha, beta, nextPasses, tt, pathSet);
+
+    for (const [r, c] of moves) {
+      const nb = board.clone();
+      const res = nb.placeStone(r, c, turn);
+      if (!res.ok) continue;
+      const val = evalChild(nb, 0);
+      if (val === 0) sawUnresolved = true;
+      if (turn === WHITE) {
+        if (val > best) best = val;
+        if (best > alpha) alpha = best;
+        if (alpha >= beta) break;
+      } else {
+        if (val < best) best = val;
+        if (best < beta) beta = best;
+        if (alpha >= beta) break;
+      }
+    }
+    if (alpha < beta) {
+      const pb = board.clone();
+      pb.clearKo();
+      const val = evalChild(pb, passes + 1);
+      if (val === 0) sawUnresolved = true;
+      if (turn === WHITE) {
+        if (val > best) best = val;
+        if (best > alpha) alpha = best;
+      } else {
+        if (val < best) best = val;
+        if (best < beta) beta = best;
+      }
+    }
+    pathSet.delete(stateKey);
+    if (best === -2 || best === 2) best = sawUnresolved ? 0 : (turn === WHITE ? -1 : 1);
+    let flag = 0;
+    if (best <= origAlpha) flag = 2;
+    else if (best >= origBeta) flag = 1;
+    tt.set(stateKey, { val: best, flag, depth });
+    return best;
+  }
+
+  for (const pz of TSUMEGO_VAULT) {
+    assert(pz.black.every(([r, c]) => r >= 0 && r <= 3 && c >= 0 && c <= 3), `${pz.id}: all Black stones strictly inside 0..3 x 0..3`);
+    const b0 = buildTsumegoBoard(pz);
+    const pocketSet = new Set(pz.pocket.map(([r, c]) => keyOf(r, c)));
+    for (const bg of b0.getGroups(BLACK)) {
+      for (const lk of bg.liberties) {
+        assert(pocketSet.has(lk), `${pz.id}: Black has exterior liberty ${lk} outside pocket`);
+      }
+    }
+    for (const wg of b0.getGroups(WHITE)) {
+      const extLibs = [...wg.liberties].filter(lk => !pocketSet.has(lk));
+      assert(extLibs.length >= 1, `${pz.id}: outer White shell group must have >= 1 natural exterior liberty`);
+    }
+    eq(solveTsumego(b0, pz.pocket, BLACK, 26, -2, 2, 0, new Map(), new Set()), -1, `${pz.id}: Black must live if Black plays first`);
+    const winners = pz.candidates.filter(ch => ch.correct);
+    eq(winners.length, 1, `${pz.id}: exactly 1 winning candidate`);
+    for (const ch of pz.candidates) {
+      assert(pocketSet.has(keyOf(ch.r, ch.c)), `${pz.id}: candidate ${ch.coord} must be an interior pocket move`);
+      const nb = b0.clone();
+      const res = nb.placeStone(ch.r, ch.c, WHITE);
+      assert(res.ok, `${pz.id} candidate ${ch.coord} must be legal`);
+      const v = solveTsumego(nb, pz.pocket, BLACK, 26, -2, 2, 0, new Map(), new Set());
+      if (ch.correct) eq(v, 1, `${pz.id}: winning move ${ch.coord} must kill (+1), got ${v}`);
+      else eq(v, -1, `${pz.id}: decoy ${ch.coord} must let Black live (-1), got ${v}`);
+    }
+  }
+
+  // 20b. Shared Cruise Seed Determinism & Undo Reshuffle Determinism
+  const code = normalizeSeedCode('k9x7');
+  eq(code, 'K9X7', 'Seed normalizes to uppercase base-31');
+  const rA = createNewRun('kaya', code, 'standard');
+  const rB = createNewRun('kaya', code, 'standard');
+  eq(rA.seed, rB.seed, 'Identical seedCode produces identical numeric seed');
+  eq(JSON.stringify(rA.floors), JSON.stringify(rB.floors), 'Identical seed produces identical 12-floor map');
+  assert(Array.isArray(rA.floors) && rA.floors.length === 12, 'Map floors array is populated');
+  eq(JSON.stringify(rollCardOffers(rA, { tier: 'normal', contextKey: 'f1_l0' })), JSON.stringify(rollCardOffers(rB, { tier: 'normal', contextKey: 'f1_l0' })), 'Identical seeded drafts');
+  eq(JSON.stringify(rollMerchantStock(rA, 'f3_l2', 1)), JSON.stringify(rollMerchantStock(rB, 'f3_l2', 1)), 'Identical seeded shop rerolls');
+  eq(rollMysteryEvent(rA, 'f2_l2').id, rollMysteryEvent(rB, 'f2_l2').id, 'Identical seeded mystery event');
+  eq(pickTsumegoPuzzle(rA, 'f2_l2', 'normal', 1).id, pickTsumegoPuzzle(rB, 'f2_l2', 'normal', 1).id, 'Identical seeded tsumego puzzle');
+
+  rA.charms.push('time_stone');
+  const cUndo = new CombatState(getEncounterById('a1_c1'), rA, { rngSeed: hashSeed(rA.seed, 'f1_l0', 'combat') });
+  cUndo.discardPile.push(...cUndo.drawPile.splice(0));
+  cUndo.hand.splice(0, cUndo.hand.length - 1);
+  cUndo.undoSnapshot = cUndo.captureUndoSnapshot();
+  cUndo.drawCards(3);
+  const handAfter1 = cUndo.hand.map(c => c.cardId).join(',');
+  assert(cUndo.performUndo(), 'Time-Stone Undo succeeds');
+  cUndo.drawCards(3);
+  const handAfter2 = cUndo.hand.map(c => c.cardId).join(',');
+  eq(handAfter1, handAfter2, 'Undo restores reshuffleCount for exact deterministic reshuffle');
+
+  // 20c. Boss Phase 2 Enrage Delta-Safe Fairness Guard + setCracked Ko Clearing
+  const bKo = new GoBoard();
+  bKo.koPoint = [4, 4]; bKo.koColor = BLACK;
+  bKo.setCracked(0, 0);
+  eq(bKo.koPoint, null, 'setCracked() clears Ko cleanly');
+
+  for (const bossEncId of ['a1_boss', 'a2_boss', 'a3_boss']) {
+    const enc = getEncounterById(bossEncId);
+    const b = buildBoardFromEncounter(enc);
+    const preEyes = new Set(b.getGroups(BLACK).flatMap(g => b.trueEyesOfGroup(g).map(([er, ec]) => keyOf(er, ec))));
+    const preWhiteAtari = new Set(b.getGroups(WHITE).filter(g => g.liberties.size <= 1).flatMap(g => [...g.stones]));
+    const p2 = applyBossPhase2Enrage(b, enc.bossId);
+    assert(p2.triggered, `${bossEncId}: Boss Phase 2 triggers cleanly on base board`);
+    for (const bg of b.getGroups(BLACK)) {
+      assert(bg.liberties.size > 0, `${bossEncId}: zero 0-liberty Black groups after Phase 2`);
+      for (const [er, ec] of b.trueEyesOfGroup(bg)) {
+        assert(preEyes.has(keyOf(er, ec)), `${bossEncId}: Phase 2 created forbidden new True Eye at ${er},${ec}`);
+      }
+    }
+    for (const wg of b.getGroups(WHITE)) {
+      if (wg.liberties.size <= 1) {
+        assert([...wg.stones].every(sk => preWhiteAtari.has(sk)), `${bossEncId}: Phase 2 put a new White group in Atari/0-lib`);
+      }
+    }
+  }
+
+  // 20d. Anchor-Stone Safe Phase 2 Check
+  const bAnc = buildBoardFromEncounter(getEncounterById('a2_boss'));
+  bAnc.setCracked(8, 1); bAnc.setCracked(7, 0);
+  bAnc.setStone(8, 0, WHITE, { anchorTurns: 2 });
+  eq(bAnc.groupAt(8, 0).liberties.size, 0, 'Anchored White stone sits at 0 liberties');
+  assert(applyBossPhase2Enrage(bAnc, 'crystal_weaver').triggered, 'Crystal Weaver Phase 2 succeeds despite pre-existing 0-lib Anchored White stone');
+
+  // 20e. Tenuki-Ready Exactness
+  const bOne = new GoBoard();
+  bOne.setStone(0, 0, BLACK); bOne.setStone(0, 1, WHITE);
+  const simOne = bOne.clone();
+  simOne.placeStone(1, 0, WHITE);
+  simOne.clearKo(WHITE);
+  eq(simOne.groupAt(0, 0), null, 'Capturing on sole liberty leaves no group to Tenuki');
+  const bTwo = new GoBoard();
+  bTwo.setStone(4, 4, BLACK);
+  const simTwo = bTwo.clone();
+  simTwo.placeStone(3, 4, WHITE);
+  simTwo.clearKo(WHITE);
+  assert(findFallbackLiberty(simTwo, simTwo.groupAt(4, 4)) !== null, 'Open Black group has a safe Tenuki fallback liberty');
 });
 
 const passed = results.filter(r => r.pass).length;

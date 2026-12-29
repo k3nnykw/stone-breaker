@@ -130,6 +130,14 @@ class GoBoard:
         self.clear_ko()
         return removed
 
+    def set_cracked(self, r: int, c: int) -> None:
+        if not in_bounds(r, c):
+            return
+        self.grid[r][c] = CRACKED
+        self.meta.pop((r, c), None)
+        self.void_sparks.discard((r, c))
+        self.clear_ko()
+
     def is_anchored_group(self, group: Group) -> bool:
         return group.color == WHITE and any(
             self.meta.get(pos, StoneMeta()).anchor_turns > 0 for pos in group.stones
@@ -1036,3 +1044,143 @@ def evaluate_two_eye_eruptions(board: GoBoard, is_boss: bool = False) -> Dict:
         "eruption_count": len(erupting_groups),
         "damage": len(erupting_groups) * dmg_per_group,
     }
+
+
+def apply_boss_phase2_enrage(board: GoBoard, boss_id: Optional[str]) -> Dict:
+    """
+    Go-Legal, Delta-Safe Boss Phase 2 Enrage (runs inside start-of-turn after tick_statuses()
+    and before plan_enemy_intents(), 1:1 mirrored with app/src/engine/goBoard.js).
+    """
+    if not boss_id:
+        return {"triggered": False}
+    crown = next((g for g in board.get_groups(BLACK) if g.has_crown), None)
+    if crown is None:
+        return {"triggered": False}
+    if any(board.meta.get(pos, StoneMeta()).stunned_turns > 0 for pos in crown.stones):
+        return {"triggered": False}
+
+    pre_white_zero_stones: Set[Tuple[int, int]] = set()
+    pre_white_atari_stones: Set[Tuple[int, int]] = set()
+    for wg in board.get_groups(WHITE):
+        if len(wg.liberties) == 0:
+            pre_white_zero_stones.update(wg.stones)
+        elif len(wg.liberties) == 1:
+            pre_white_atari_stones.update(wg.stones)
+
+    pre_eye_keys: Set[Tuple[int, int]] = set()
+    pre_living_stones: Set[Tuple[int, int]] = set()
+    for bg in board.get_groups(BLACK):
+        eyes = board.true_eyes_of_group(bg)
+        for ep in eyes:
+            pre_eye_keys.add(ep)
+        if len(eyes) >= 2:
+            pre_living_stones.update(bg.stones)
+
+    def passes_fairness_guard(sim: GoBoard) -> bool:
+        for wg in sim.get_groups(WHITE):
+            if len(wg.liberties) == 0:
+                if not wg.stones.issubset(pre_white_zero_stones):
+                    return False
+            elif len(wg.liberties) == 1:
+                if not wg.stones.issubset(pre_white_atari_stones):
+                    return False
+        for bg in sim.get_groups(BLACK):
+            if len(bg.liberties) == 0:
+                return False
+            eyes = sim.true_eyes_of_group(bg)
+            for ep in eyes:
+                if ep not in pre_eye_keys:
+                    return False
+            if len(eyes) >= 2 and not (bg.stones & pre_living_stones):
+                return False
+        return True
+
+    if boss_id == "mossy_serpent":
+        jump_dirs = (
+            (-2, 0), (2, 0), (0, -2), (0, 2),
+            (-2, -1), (-2, 1), (2, -1), (2, 1),
+            (-1, -2), (1, -2), (-1, 2), (1, 2),
+        )
+        seen: Set[Tuple[int, int]] = set()
+        candidates: List[Tuple[Tuple[int, int, int, int, int], int, int]] = []
+        for sr, sc in sorted(crown.stones):
+            for dr, dc in jump_dirs:
+                nr, nc = sr + dr, sc + dc
+                if not in_bounds(nr, nc) or (nr, nc) in seen:
+                    continue
+                seen.add((nr, nc))
+                if board.grid[nr][nc] != EMPTY or (nr, nc) in board.void_sparks:
+                    continue
+                if any(board.grid[ar][ac] == BLACK for ar, ac in neighbors(nr, nc)):
+                    continue
+                shared_libs = sum(1 for ar, ac in neighbors(nr, nc) if (ar, ac) in crown.liberties)
+                if shared_libs < 1:
+                    continue
+                if not board.can_place(nr, nc, BLACK)[0]:
+                    continue
+                sim = board.clone()
+                res = sim.place_stone(nr, nc, BLACK, meta=StoneMeta(archetype="hunter"))
+                if not res["ok"] or res["captured"]:
+                    continue
+                ng = sim.group_at(nr, nc)
+                if ng is None or len(ng.liberties) < 2:
+                    continue
+                if not passes_fairness_guard(sim):
+                    continue
+                dist_c = abs(nr - 4) + abs(nc - 4)
+                candidates.append(((-shared_libs, -len(ng.liberties), dist_c, nr, nc), nr, nc))
+        if not candidates:
+            return {"triggered": False}
+        candidates.sort(key=lambda x: x[0])
+        _, pr, pc = candidates[0]
+        board.place_stone(pr, pc, BLACK, meta=StoneMeta(archetype="hunter"))
+        return {"triggered": True, "kind": "spawn", "r": pr, "c": pc, "title": "PHASE 2 · SERPENT'S COILING AMBUSH!"}
+
+    if boss_id == "crystal_weaver":
+        candidates_c: List[Tuple[Tuple[int, int, int, int], int, int]] = []
+        for r in range(BOARD_SIZE):
+            for c in range(BOARD_SIZE):
+                if board.grid[r][c] != EMPTY or (r, c) in board.void_sparks or (r, c) in crown.liberties:
+                    continue
+                adj_w = sum(1 for ar, ac in neighbors(r, c) if board.grid[ar][ac] == WHITE)
+                if adj_w < 1:
+                    continue
+                sim = board.clone()
+                sim.set_cracked(r, c)
+                if not passes_fairness_guard(sim):
+                    continue
+                dist_c = abs(r - 4) + abs(c - 4)
+                candidates_c.append(((-adj_w, dist_c, r, c), r, c))
+        if not candidates_c:
+            return {"triggered": False}
+        candidates_c.sort(key=lambda x: x[0])
+        _, pr, pc = candidates_c[0]
+        board.set_cracked(pr, pc)
+        return {"triggered": True, "kind": "crack", "r": pr, "c": pc, "title": "PHASE 2 · PRISM SHATTER!"}
+
+    if boss_id == "twin_eye_sovereign":
+        candidates_s: List[Tuple[Tuple[int, int, int, int], int, int]] = []
+        for r, c in sorted(crown.liberties):
+            if board.is_true_eye(r, c, crown.stones):
+                continue
+            if not board.can_place(r, c, BLACK)[0]:
+                continue
+            sim = board.clone()
+            res = sim.place_stone(r, c, BLACK, meta=StoneMeta(archetype="eye_weaver"))
+            if not res["ok"] or res["captured"]:
+                continue
+            ng = sim.group_at(r, c)
+            if ng is None or len(ng.liberties) < 2:
+                continue
+            if not passes_fairness_guard(sim):
+                continue
+            dist_c = abs(r - 4) + abs(c - 4)
+            candidates_s.append(((-len(ng.liberties), dist_c, r, c), r, c))
+        if not candidates_s:
+            return {"triggered": False}
+        candidates_s.sort(key=lambda x: x[0])
+        _, pr, pc = candidates_s[0]
+        board.place_stone(pr, pc, BLACK, meta=StoneMeta(archetype="eye_weaver"))
+        return {"triggered": True, "kind": "spawn", "r": pr, "c": pc, "title": "PHASE 2 · SOVEREIGN'S DECREE!"}
+
+    return {"triggered": False}
