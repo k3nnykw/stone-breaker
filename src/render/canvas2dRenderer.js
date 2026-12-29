@@ -317,7 +317,7 @@ export class Canvas2DRenderer {
     const activeIntents = (state.intents || []).filter(it => !it.denied);
     activeIntents.forEach((it, idx) => {
       const p = geom.projectIntersection(it.row, it.col);
-      this._drawRedIntent(ctx, p, geom.pitch, it, idx + 1, activeIntents.length > 1, state.assistMode, t);
+      this._drawRedIntent(ctx, p, geom, it, idx + 1, activeIntents.length > 1, state.assistMode, t);
     });
 
     // 9. Sculpted A++ 3D White & Volcanic Obsidian Black / Boss Demon Stones + Towering Crown Core Monolith!
@@ -446,7 +446,7 @@ export class Canvas2DRenderer {
     const activeIntents = (state.intents || []).filter(it => !it.denied);
     activeIntents.forEach((it, idx) => {
       const p = geom.projectIntersection(it.row, it.col);
-      this._drawRedIntent(ctx, p, geom.pitch, it, idx + 1, activeIntents.length > 1, state.assistMode, t);
+      this._drawRedIntent(ctx, p, geom, it, idx + 1, activeIntents.length > 1, state.assistMode, t);
     });
 
     // Composite R10-certified 3D sculpted stone sprites + artisan infusion overlays synchronized with drop transform!
@@ -1771,6 +1771,16 @@ export class Canvas2DRenderer {
     ctx.restore();
   }
 
+  _boardRingParams(geom, p, radius, occupied = false) {
+    const theta = geom?.thetaRad || 0;
+    const { aspectY, centerLift } = getStone3DParams(theta, radius, p.scale);
+    if (occupied) {
+      return { rx: radius, ry: radius * aspectY, cy: p.y - centerLift };
+    }
+    const planeAspectY = Math.min(aspectY, Math.cos(theta) * (p.scale / (geom?.sMax || 1)));
+    return { rx: radius, ry: radius * Math.max(0.45, planeAspectY), cy: p.y };
+  }
+
   _drawValidTargets(ctx, geom, board, validTargets, selectedSourcePos, t) {
     if ((!validTargets || !validTargets.length) && !selectedSourcePos) return;
     const pulse = 0.55 + 0.45 * Math.sin(t * 5.2);
@@ -1782,16 +1792,17 @@ export class Canvas2DRenderer {
         const cell = board.grid[tr][tc];
         const occupied = cell === WHITE || cell === BLACK;
         const isCrown = occupied && Boolean(board.getMeta(tr, tc)?.crown);
-        const radius = getLocalPitch(geom, p.scale) * (occupied ? (isCrown ? 0.54 : 0.48) : 0.38);
+        const radius = getLocalPitch(geom, p.scale) * (occupied ? (isCrown ? 0.54 : 0.475) : 0.38);
+        const { rx, ry, cy } = this._boardRingParams(geom, p, radius, occupied);
 
-        // 2-pass soft glow stroke (zero shadowBlur!)
+        // Perspective-foreshortened 2-pass soft glow ellipse (zero shadowBlur, zero vertical bleed!)
         ctx.strokeStyle = `rgba(82, 236, 255, ${0.22 + 0.16 * pulse})`;
-        ctx.lineWidth = occupied ? 7.2 : 5.4;
-        ctx.beginPath(); ctx.arc(p.x, p.y, radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = occupied ? 6.4 : 5.0;
+        ctx.beginPath(); ctx.ellipse(p.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
 
         ctx.strokeStyle = `rgba(140, 246, 255, ${0.58 + 0.36 * pulse})`;
-        ctx.lineWidth = occupied ? 3.0 : 2.4;
-        ctx.beginPath(); ctx.arc(p.x, p.y, radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = occupied ? 2.8 : 2.3;
+        ctx.beginPath(); ctx.ellipse(p.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
 
         if (!occupied) {
           ctx.fillStyle = `rgba(110, 238, 255, ${0.10 + 0.08 * pulse})`;
@@ -1802,14 +1813,17 @@ export class Canvas2DRenderer {
     if (selectedSourcePos) {
       const [sr, sc] = selectedSourcePos;
       const sp = geom.projectIntersection(sr, sc);
-      const isCrown = Boolean(board.getMeta(sr, sc)?.crown);
-      const sRad = getLocalPitch(geom, sp.scale) * (isCrown ? 0.56 : 0.50);
+      const cell = board.grid[sr][sc];
+      const occupied = cell === WHITE || cell === BLACK;
+      const isCrown = occupied && Boolean(board.getMeta(sr, sc)?.crown);
+      const sRad = getLocalPitch(geom, sp.scale) * (isCrown ? 0.56 : 0.495);
+      const { rx, ry, cy } = this._boardRingParams(geom, sp, sRad, occupied);
       ctx.strokeStyle = 'rgba(255, 224, 96, 0.28)';
-      ctx.lineWidth = 7.5;
-      ctx.beginPath(); ctx.arc(sp.x, sp.y, sRad, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 7.0;
+      ctx.beginPath(); ctx.ellipse(sp.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = '#ffe278';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath(); ctx.arc(sp.x, sp.y, sRad, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 3.0;
+      ctx.beginPath(); ctx.ellipse(sp.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.restore();
   }
@@ -1822,12 +1836,13 @@ export class Canvas2DRenderer {
       const [sr, sc] = spotlights[i];
       const p = geom.projectIntersection(sr, sc);
       const rad = getLocalPitch(geom, p.scale) * (0.45 + 0.08 * pulse);
+      const { rx, ry, cy } = this._boardRingParams(geom, p, rad, false);
       ctx.strokeStyle = `rgba(255, 216, 77, ${0.26 + 0.18 * pulse})`;
-      ctx.lineWidth = 9;
-      ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 8.5;
+      ctx.beginPath(); ctx.ellipse(p.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = `rgba(255, 232, 118, ${0.72 + 0.28 * pulse})`;
-      ctx.lineWidth = 3.2;
-      ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 3.0;
+      ctx.beginPath(); ctx.ellipse(p.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = `rgba(255, 224, 96, ${0.16 + 0.12 * pulse})`;
       ctx.fill();
     }
@@ -2168,15 +2183,20 @@ export class Canvas2DRenderer {
     ctx.restore();
   }
 
-  _drawRedIntent(ctx, p, pitch, intent, orderNum, showOrder, assistMode, t) {
+  _drawRedIntent(ctx, p, geomOrPitch, intent, orderNum, showOrder, assistMode, t) {
+    const geom = (geomOrPitch && typeof geomOrPitch === 'object') ? geomOrPitch : null;
     const isEyeThreat = intent.kind === 'eye' && Boolean(assistMode);
     const urgent = isEyeThreat || (intent.kind === 'capture' && Boolean(assistMode));
-    const rad = p.scale * pitch * (urgent ? 0.35 : 0.30);
+    const localPitch = geom ? getLocalPitch(geom, p.scale) : p.scale * geomOrPitch;
+    const rad = localPitch * (urgent ? 0.39 : 0.34);
+    const planeAspectY = geom ? this._boardRingParams(geom, p, rad, false).ry / Math.max(0.01, rad) : 1;
     const pulse = 0.55 + 0.45 * Math.sin(t * (urgent ? 6.5 : 3.8));
 
     ctx.save();
     ctx.translate(p.x, p.y);
-    // Tight capped radial crimson aura (never washes out the crisp crimson '!' triangle!)
+    // Perspective-foreshortened board-plane crimson aura & rotating arcane reticles!
+    ctx.save();
+    ctx.scale(1, planeAspectY);
     const aura = ctx.createRadialGradient(0, 0, rad * 0.28, 0, 0, rad * 1.24);
     aura.addColorStop(0, urgent ? `rgba(220, 26, 38, ${0.22 + 0.10 * pulse})` : 'rgba(220, 46, 42, 0.18)');
     aura.addColorStop(1, 'rgba(220, 24, 24, 0)');
@@ -2200,6 +2220,7 @@ export class Canvas2DRenderer {
     ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.arc(0, 0, rad * 0.68, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
+    ctx.restore();
 
     if (isEyeThreat) {
       ctx.fillStyle = '#ff3242';
@@ -2222,20 +2243,22 @@ export class Canvas2DRenderer {
       ctx.lineWidth = 1.7;
       ctx.beginPath();
       ctx.moveTo(-rad * 0.36, 0); ctx.lineTo(rad * 0.36, 0);
-      ctx.moveTo(0, -rad * 0.36); ctx.lineTo(0, rad * 0.36);
+      ctx.moveTo(0, -rad * 0.36 * planeAspectY); ctx.lineTo(0, rad * 0.36 * planeAspectY);
       ctx.stroke();
     }
 
     if (showOrder) {
+      const bx = rad * 0.78;
+      const by = -rad * 0.76 * planeAspectY;
       ctx.fillStyle = 'rgba(18, 10, 14, 0.94)';
-      ctx.beginPath(); ctx.arc(rad * 0.78, -rad * 0.78, 10.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(bx, by, 10.5, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#ffbe78';
       ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.fillStyle = '#ffebc2';
       ctx.font = '800 13px "Cinzel", "Lora", Georgia, serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(orderNum), rad * 0.78, -rad * 0.78 + 0.5);
+      ctx.fillText(String(orderNum), bx, by + 0.5);
     }
     ctx.restore();
   }
@@ -2698,27 +2721,28 @@ export class Canvas2DRenderer {
         const p = geom.projectIntersection(r, c);
         const drop = particles.getStoneDropTransform(r, c);
         const py = p.y + drop.dy;
-        const rad = getLocalPitch(geom, p.scale) * 0.49 * drop.scale;
+        const rad = getLocalPitch(geom, p.scale) * 0.465 * drop.scale;
         const seed = r * 31 + c * 17 + flick * 13;
 
-        const { aspectY } = getStone3DParams(geom.thetaRad, rad, p.scale);
+        const { aspectY, centerLift } = getStone3DParams(geom.thetaRad, rad, p.scale);
+        const cy = py - centerLift;
         if (!assistMode) {
           // Master Mode: subtle thin foreshortened rim indicator only
           ctx.strokeStyle = 'rgba(76, 236, 255, 0.32)';
           ctx.lineWidth = 1.6;
-          ctx.beginPath(); ctx.ellipse(p.x, py, rad + 2, (rad + 2) * aspectY, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.ellipse(p.x, cy, rad + 1.5, (rad + 1.5) * aspectY, 0, 0, Math.PI * 2); ctx.stroke();
           continue;
         }
 
-        // Crackling electric ring (foreshortened to match 3D perspective stone!)
+        // Crackling electric ring (centered & foreshortened to match 3D perspective stone!)
         const segs = 12;
         ctx.beginPath();
         for (let i = 0; i <= segs; i++) {
           const ang = (Math.PI * 2 * i) / segs + t * 2.2;
-          const jitter = Math.sin(seed + i * 7.3) * (rad * 0.14);
-          const rr = rad + 3 + jitter;
+          const jitter = Math.sin(seed + i * 7.3) * (rad * 0.08);
+          const rr = rad + 1.5 + jitter;
           const ax = p.x + Math.cos(ang) * rr;
-          const ay = py + Math.sin(ang) * rr * aspectY;
+          const ay = cy + Math.sin(ang) * rr * aspectY;
           if (i === 0) ctx.moveTo(ax, ay);
           else ctx.lineTo(ax, ay);
         }
@@ -2793,12 +2817,13 @@ export class Canvas2DRenderer {
       ctx.fill();
       ctx.restore();
     } else {
+      const { rx, ry, cy } = this._boardRingParams(geom, p, rad * 1.05, true);
       ctx.save();
       ctx.strokeStyle = 'rgba(88, 232, 255, 0.34)';
-      ctx.lineWidth = 7.5;
-      ctx.beginPath(); ctx.arc(p.x, p.y, rad * 1.06, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 7.0;
+      ctx.beginPath(); ctx.ellipse(p.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = '#ffe278';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.8;
       ctx.stroke();
       ctx.fillStyle = 'rgba(92, 238, 255, 0.16)';
       ctx.fill();
@@ -2821,12 +2846,13 @@ export class Canvas2DRenderer {
     if (preview.isBomb && preview.bombBlasted.length) {
       for (const [br, bc] of preview.bombBlasted) {
         const bp = geom.projectIntersection(br, bc);
+        const { rx, ry, cy } = this._boardRingParams(geom, bp, getLocalPitch(geom, bp.scale) * 0.48, true);
         ctx.save();
         ctx.strokeStyle = 'rgba(255, 196, 62, 0.38)';
-        ctx.lineWidth = 6.5;
-        ctx.beginPath(); ctx.arc(bp.x, bp.y, getLocalPitch(geom, bp.scale) * 0.48, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = 6.2;
+        ctx.beginPath(); ctx.ellipse(bp.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = '#ffd659';
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 2.5;
         ctx.stroke();
         ctx.restore();
       }
@@ -2834,12 +2860,13 @@ export class Canvas2DRenderer {
 
     for (const [cr, cc] of preview.captureCoords) {
       const cp = geom.projectIntersection(cr, cc);
+      const { rx, ry, cy } = this._boardRingParams(geom, cp, getLocalPitch(geom, cp.scale) * 0.485, true);
       ctx.save();
       ctx.strokeStyle = 'rgba(94, 238, 255, 0.35)';
-      ctx.lineWidth = 6.5;
-      ctx.beginPath(); ctx.arc(cp.x, cp.y, getLocalPitch(geom, cp.scale) * 0.49, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 6.2;
+      ctx.beginPath(); ctx.ellipse(cp.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = '#5eeeff';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.8;
       ctx.stroke();
       ctx.restore();
     }
@@ -2850,8 +2877,9 @@ export class Canvas2DRenderer {
       ctx.setLineDash([6, 4]);
       for (const [tr, tc] of preview.chainCoords) {
         const tp = geom.projectIntersection(tr, tc);
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(tp.x, tp.y); ctx.stroke();
-        ctx.beginPath(); ctx.arc(tp.x, tp.y, getLocalPitch(geom, tp.scale) * 0.48, 0, Math.PI * 2); ctx.stroke();
+        const { rx, ry, cy } = this._boardRingParams(geom, tp, getLocalPitch(geom, tp.scale) * 0.48, true);
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(tp.x, cy); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(tp.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.restore();
     }

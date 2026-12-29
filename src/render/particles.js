@@ -286,7 +286,7 @@ export class ParticleSystem {
     this.addToast(cx, cy, `TWO-EYE ERUPTION! −${dmg} ♥`, '#ff5268');
   }
 
-  addToast(x, y, text, color = '#ffe599') {
+  addToast(x, y, text, color = '#ffe599', dur = 1150) {
     const STACK_STEP = 32;
     const NEAR_X = 220;
     const MAX_NEARBY = 4;
@@ -307,7 +307,7 @@ export class ParticleSystem {
       }
     }
 
-    this.toasts.push({ x, y, text, color, life: 0, dur: 1150 });
+    this.toasts.push({ x, y, text, color, life: 0, dur });
 
     const allNear = this.toasts.filter(t => Math.abs(t.x - x) < NEAR_X).sort((a, b) => b.y - a.y);
     for (let i = 1; i < allNear.length; i++) {

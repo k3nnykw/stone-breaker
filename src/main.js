@@ -325,7 +325,7 @@ function drainCombatEventsToVfx(combat) {
       app.particles.addToast(geom.centerX, (geom.safePlayTop ?? 64) + 26, `−${ev.amount} ♥ · ${ev.reason}`, '#ff6b78');
       app.sound.playGong();
     } else if (ev.type === 'toast') {
-      app.particles.addToast(geom.centerX, (geom.safePlayTop ?? 64) + 24, ev.text, '#ffe285');
+      app.particles.addToast(geom.centerX, (geom.safePlayTop ?? 64) + 24, ev.text, ev.color || '#ffe285', ev.dur || 1150);
     }
   }
 }

@@ -1333,6 +1333,47 @@ export class CombatState {
       snapbackMirrorAvailable: this.charms.has('snapback_mirror') && !this.snapbackMirrorUsed,
     });
 
+    // Clear feedback banner whenever Black cannot place any stone during Enemy Phase
+    if (enemyRes.executed.length === 0 && this.board.getGroups(BLACK).length > 0) {
+      const reasons = new Set(enemyRes.skipped.map(s => s.reason));
+      let skipMsg = 'BLACK PASSES · NO LEGAL MOVES';
+      let skipColor = '#9ef3ff';
+      if (reasons.has('denied') && [...reasons].every(r => r === 'denied' || r === 'group_captured')) {
+        skipMsg = 'SENTE DENIED · BLACK SKIPS TURN!';
+        skipColor = '#ffe278';
+      } else if (reasons.has('stunned')) {
+        skipMsg = 'BLACK FROZEN · SKIPS TURN!';
+        skipColor = '#7ef0ff';
+      } else if (reasons.has('suicide')) {
+        skipMsg = 'BLACK BLOCKED (SUICIDE) · SKIPS TURN!';
+        skipColor = '#9ef3ff';
+      } else if (reasons.has('occupied')) {
+        skipMsg = 'BLACK BLOCKED (OCCUPIED / SPARK) · SKIPS TURN!';
+        skipColor = '#9ef3ff';
+      } else if (reasons.has('ko')) {
+        skipMsg = 'BLACK BLOCKED (KO RULE) · SKIPS TURN!';
+        skipColor = '#9ef3ff';
+      } else if (reasons.has('group_captured')) {
+        skipMsg = 'ENEMY CAPTURED · BLACK SKIPS TURN!';
+        skipColor = '#ffe278';
+      } else if (this.intents.length === 0) {
+        const bGroups = this.board.getGroups(BLACK);
+        const anyStunned = bGroups.some(g => [...g.stones].some(sk => this.board.meta.get(sk)?.stunnedTurns > 0));
+        const anyGolemRest = (this.turn % 2 === 0) && bGroups.some(g => g.archetype === 'golem' && g.liberties.size > 1);
+        if (anyStunned) {
+          skipMsg = 'BLACK FROZEN · SKIPS TURN!';
+          skipColor = '#7ef0ff';
+        } else if (anyGolemRest) {
+          skipMsg = 'GOLEM RESTS (EVEN TURN) · YOUR TURN!';
+          skipColor = '#d2dce8';
+        } else {
+          skipMsg = 'BLACK PASSES (NO SAFE MOVE) · YOUR TURN!';
+          skipColor = '#9ef3ff';
+        }
+      }
+      this.emit('toast', { text: skipMsg, color: skipColor, dur: 2200 });
+    }
+
     if (enemyRes.snapbackMirrorConsumed) {
       this.snapbackMirrorUsed = true;
       if (this.lastPlayedCard) {
