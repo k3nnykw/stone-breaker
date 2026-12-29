@@ -1059,7 +1059,12 @@ function findFallbackLiberty(board, grp) {
   return bestP;
 }
 
-export function resolveEnemyIntents(board, intents, { martyrActive = false, snapbackMirrorAvailable = false, senteStunnedGroupId = null } = {}) {
+export function resolveEnemyIntents(board, intents, {
+  martyrActive = false,
+  snapbackMirrorAvailable = false,
+  senteStunnedGroupId = null,
+  prevSenteStunnedStones = null,
+} = {}) {
   board.clearKo(WHITE);
   const executed = [];
   const skipped = [];
@@ -1068,48 +1073,70 @@ export function resolveEnemyIntents(board, intents, { martyrActive = false, snap
   let mirrorAvailable = snapbackMirrorAvailable;
   let mirrorConsumed = false;
   let adaptedCount = 0;
+  let stunlockAdaptedCount = 0;
   const adaptedGroups = new Set();
+  const nextSenteStunnedStones = new Set();
 
   const ordered = [...intents].sort((a, b) => a.row !== b.row ? a.row - b.row : (a.col !== b.col ? a.col - b.col : a.groupId - b.groupId));
   for (const it of ordered) {
     const sources = it.sourceStones?.length ? it.sourceStones : [it.sourceStone];
     const liveStones = sources.filter(([sr, sc]) => inBounds(sr, sc) && board.grid[sr][sc] === BLACK);
 
-    // Option A Anti-Lockdown: Only the FIRST Sente-denied group each turn is fully stunned;
-    // any 2nd+ blocked primary group still loses its vital red-rune spot, but adapts onto another safe liberty!
+    // Anti-Lockdown + No Back-to-Back Stunlock (1-Turn Tenuki Adaptation):
+    // 1. Only the FIRST eligible Sente-denied group each turn can be fully stunned.
+    // 2. A group that was already Sente-stunned on the PREVIOUS turn cannot be Sente-stunned
+    //    again back-to-back: blocking its red rune still stops the deadly/eye move & triggers
+    //    Sente bonuses, but Black plays Tenuki onto its next best safe liberty!
+    // 3. Groups explicitly frozen by cards/bowls (stunnedTurns > 0) always stay frozen!
     let targetRow = it.row;
     let targetCol = it.col;
     let isAdapted = false;
     let unstunnedGroup = null;
 
     if (it.denied) {
+      if (!liveStones.length) {
+        skipped.push({ intent: it, reason: 'group_captured' });
+        continue;
+      }
+      for (const [sr, sc] of liveStones) {
+        const grp = board.groupAt(sr, sc);
+        if (grp && ![...grp.stones].some(sk => board.meta.get(sk)?.stunnedTurns > 0)) {
+          unstunnedGroup = grp;
+          break;
+        }
+      }
+      if (!unstunnedGroup) {
+        // Card/bowl freeze (Time Freeze, Warikomi, Tiger's Bite, Fog-Glass) always reports 'stunned'
+        skipped.push({ intent: it, reason: 'stunned' });
+        continue;
+      }
+
+      const wasStunnedPrevTurn = Boolean(
+        prevSenteStunnedStones &&
+        prevSenteStunnedStones.size > 0 &&
+        [...unstunnedGroup.stones].some(sk => prevSenteStunnedStones.has(sk))
+      );
       const canAdapt = (
-        senteStunnedGroupId !== null &&
-        it.groupId !== senteStunnedGroupId &&
+        (wasStunnedPrevTurn || (senteStunnedGroupId !== null && it.groupId !== senteStunnedGroupId)) &&
         it.kind !== 'split' &&
         it.kind !== 'guard' &&
-        !adaptedGroups.has(it.groupId) &&
-        liveStones.length > 0
+        !adaptedGroups.has(it.groupId)
       );
       if (canAdapt) {
-        for (const [sr, sc] of liveStones) {
-          const grp = board.groupAt(sr, sc);
-          if (grp && ![...grp.stones].some(sk => board.meta.get(sk)?.stunnedTurns > 0)) {
-            unstunnedGroup = grp;
-            break;
-          }
-        }
-        if (unstunnedGroup) {
-          const fb = findFallbackLiberty(board, unstunnedGroup);
-          if (fb) {
-            targetRow = fb[0];
-            targetCol = fb[1];
-            isAdapted = true;
-            adaptedGroups.add(it.groupId);
-          }
+        const fb = findFallbackLiberty(board, unstunnedGroup);
+        if (fb) {
+          targetRow = fb[0];
+          targetCol = fb[1];
+          isAdapted = true;
+          adaptedGroups.add(it.groupId);
+          if (wasStunnedPrevTurn) stunlockAdaptedCount++;
         }
       }
       if (!isAdapted) {
+        // Only record as Sente-stunned if it was genuinely Sente-denied (not already adapted on another intent)
+        if (!wasStunnedPrevTurn && it.kind !== 'split' && it.kind !== 'guard') {
+          for (const sk of unstunnedGroup.stones) nextSenteStunnedStones.add(sk);
+        }
         skipped.push({ intent: it, reason: 'denied' });
         continue;
       }
@@ -1148,7 +1175,16 @@ export function resolveEnemyIntents(board, intents, { martyrActive = false, snap
     }
   }
   board.clearKo(BLACK);
-  return { executed, skipped, whiteCapturedDamage, snapbackRecaptures, snapbackMirrorConsumed: mirrorConsumed, adaptedCount };
+  return {
+    executed,
+    skipped,
+    whiteCapturedDamage,
+    snapbackRecaptures,
+    snapbackMirrorConsumed: mirrorConsumed,
+    adaptedCount,
+    stunlockAdaptedCount,
+    nextSenteStunnedStones,
+  };
 }
 
 export function evaluateTwoEyeEruptions(board, isBoss = false) {

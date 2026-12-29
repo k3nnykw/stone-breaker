@@ -26,9 +26,20 @@ export const SCREEN_BACKDROP_URLS = {
   obsidian: './assets/bg/act3_obsidian.webp',
   merchant: './assets/bg/merchant_shrine.webp',
   shrine: './assets/bg/meditation_shrine.webp',
-  event: './assets/bg/meditation_shrine.webp',
+  event: './assets/bg/event_sanctum.webp',
   victory: './assets/bg/victory_altar.webp',
   defeat: './assets/bg/defeat_ruins.webp',
+};
+
+export const BOWL_BACKDROP_URLS = {
+  kaya: './assets/bg/act1_moss.webp',
+  obsidian: './assets/bg/bowl_obsidian.webp',
+  jade: './assets/bg/bowl_jade.webp',
+  twin_stone: './assets/bg/meditation_shrine.webp',
+  porcelain: './assets/bg/bowl_porcelain.webp',
+  golden: './assets/bg/bowl_sanctuary.webp',
+  fog_glass: './assets/bg/bowl_fog_glass.webp',
+  masters_slate: './assets/bg/event_sanctum.webp',
 };
 
 let latestLoader = null;

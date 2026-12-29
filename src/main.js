@@ -4,7 +4,7 @@
  * 4-lesson interactive tutorial, 3-Act dungeon run state machine, audio & persistence.
  */
 
-import { ACT_THEMES, BOWLS, CARDS, CHARMS, MYSTERY_EVENTS } from './engine/content.js';
+import { ACT_THEMES, BOWLS, BOWL_THEMES, CARDS, CHARMS, MYSTERY_EVENTS } from './engine/content.js';
 import { BLACK, BOARD_CACHE_STATS, WHITE, neighbors, parseKey } from './engine/goBoard.js';
 import { CombatState } from './engine/combat.js';
 import {
@@ -12,7 +12,7 @@ import {
   rollCardOffers, rollMerchantStock, rollMysteryEvent, saveMeta, saveRunState,
 } from './engine/runManager.js';
 import { TutorialController } from './engine/tutorial.js';
-import { SCREEN_BACKDROP_URLS } from './render/assetLoader.js';
+import { BOWL_BACKDROP_URLS, SCREEN_BACKDROP_URLS } from './render/assetLoader.js';
 import { GameRenderer } from './render/renderer.js';
 import { ParticleSystem } from './render/particles.js';
 import { SoundEngine } from './audio/soundEngine.js';
@@ -147,7 +147,18 @@ function syncScreenPresentation() {
     });
   }
   const biome = getActiveActBiome();
+  const activeAct = (app.screen === 'combat' && app.combat?.encounter?.act)
+    || getActiveNode()?.act
+    || app.run?.act
+    || 1;
+  const activeBowlId = app.screen === 'bowl_picker'
+    ? (app.selectedBowlId || 'kaya')
+    : (app.screen === 'tutorial' ? 'kaya' : (app.run?.bowlId || null));
+  const bowlTheme = activeBowlId ? BOWL_THEMES[activeBowlId] : null;
   let backdropUrl = SCREEN_BACKDROP_URLS.title;
+  let backdropFilter = '';
+  let atmosphereBg = '';
+  let atmosphereOpacity = '0';
   let musicScene = 'title';
   let ambientScene = 'title';
 
@@ -156,23 +167,43 @@ function syncScreenPresentation() {
     musicScene = 'title';
     ambientScene = 'title';
   } else if (app.screen === 'bowl_picker') {
-    backdropUrl = SCREEN_BACKDROP_URLS.bowl_picker;
+    backdropUrl = BOWL_BACKDROP_URLS[activeBowlId] || SCREEN_BACKDROP_URLS.bowl_picker;
+    backdropFilter = bowlTheme?.actFilters?.[1] || '';
+    atmosphereBg = bowlTheme?.actTint?.[1] || '';
+    atmosphereOpacity = atmosphereBg ? '0.85' : '0';
     musicScene = 'title';
     ambientScene = 'bowl_picker';
   } else if (app.screen === 'map') {
     backdropUrl = SCREEN_BACKDROP_URLS.map;
+    atmosphereBg = bowlTheme?.actTint?.[activeAct] || '';
+    atmosphereOpacity = atmosphereBg ? '0.45' : '0';
     musicScene = biome;
     ambientScene = 'map';
   } else if (app.screen === 'combat' || app.screen === 'draft' || app.screen === 'tutorial') {
-    backdropUrl = SCREEN_BACKDROP_URLS[biome] || SCREEN_BACKDROP_URLS.moss;
+    if (app.screen === 'tutorial') {
+      backdropUrl = SCREEN_BACKDROP_URLS.moss;
+    } else if (activeAct === 1 && activeBowlId && BOWL_BACKDROP_URLS[activeBowlId]) {
+      backdropUrl = BOWL_BACKDROP_URLS[activeBowlId];
+    } else {
+      backdropUrl = SCREEN_BACKDROP_URLS[biome] || SCREEN_BACKDROP_URLS.moss;
+    }
+    if (app.screen !== 'tutorial' && bowlTheme) {
+      backdropFilter = bowlTheme.actFilters?.[activeAct] || '';
+      atmosphereBg = bowlTheme.actTint?.[activeAct] || '';
+      atmosphereOpacity = atmosphereBg ? '0.92' : '0';
+    }
     musicScene = biome;
     ambientScene = biome;
   } else if (app.screen === 'merchant') {
     backdropUrl = SCREEN_BACKDROP_URLS.merchant;
     musicScene = 'shrine';
     ambientScene = 'merchant';
-  } else if (app.screen === 'shrine' || app.screen === 'event') {
+  } else if (app.screen === 'shrine') {
     backdropUrl = SCREEN_BACKDROP_URLS.shrine;
+    musicScene = 'shrine';
+    ambientScene = 'shrine';
+  } else if (app.screen === 'event') {
+    backdropUrl = SCREEN_BACKDROP_URLS.event;
     musicScene = 'shrine';
     ambientScene = 'shrine';
   } else if (app.screen === 'tutorial_graduation') {
@@ -187,12 +218,18 @@ function syncScreenPresentation() {
 
   app.currentAmbientScene = ambientScene;
 
-  if (backdropUrl && backdropUrl !== app.currentBackdropUrl) {
-    app.currentBackdropUrl = backdropUrl;
-    const bgEl = document.getElementById('biome-backdrop');
-    if (bgEl) {
+  const bgEl = document.getElementById('biome-backdrop');
+  if (bgEl) {
+    if (backdropUrl && backdropUrl !== app.currentBackdropUrl) {
+      app.currentBackdropUrl = backdropUrl;
       bgEl.style.backgroundImage = `url("${backdropUrl}")`;
     }
+    bgEl.style.filter = backdropFilter || '';
+  }
+  const atmoEl = document.getElementById('bowl-atmosphere');
+  if (atmoEl) {
+    atmoEl.style.background = atmosphereBg || 'none';
+    atmoEl.style.opacity = atmosphereOpacity;
   }
   app.sound.setMusicScene(musicScene);
   app.sound.setMusicIntensity(computeMusicIntensity());
@@ -448,7 +485,7 @@ function refreshUI() {
     renderBowlPicker(showOverlay(true), {
       selectedBowlId: app.selectedBowlId || 'kaya',
       difficulty: app.selectedDifficulty || 'standard',
-      onSelect: (id) => { app.selectedBowlId = id; },
+      onSelect: (id) => { app.selectedBowlId = id; syncScreenPresentation(); },
       onDifficultyChange: (d) => { app.selectedDifficulty = d; },
       onStart: (bowlId, difficulty = 'standard') => {
         app.selectedBowlId = bowlId;
@@ -612,7 +649,7 @@ function enterMapNode(nodeId) {
 
   if (node.type === 'combat' || node.type === 'elite' || node.type === 'boss') {
     const enc = getEncounterById(node.encounterId);
-    app.combat = new CombatState(enc, app.run);
+    app.combat = new CombatState(enc, app.run, { symmetry: node.symmetry || 0 });
     app.screen = 'combat';
     app.selectedCardUid = null;
     app.pendingTouchPos = null;
@@ -1623,6 +1660,7 @@ function buildRenderState() {
   rs.board = board;
   rs.encounter = combat.encounter || null;
   rs.biome = biome;
+  rs.bowlId = app.screen === 'tutorial' ? 'kaya' : (app.run?.bowlId || null);
   rs.intents = combat.intents;
   rs.assistMode = assistMode;
   rs.hoverPos = app.hoverPos;
@@ -1694,7 +1732,8 @@ function frameLoop(now) {
   if (rs && app.renderer) {
     app.renderer.render(rs, app.particles, now);
   } else if (app.renderer) {
-    app.renderer.renderAmbientScreen(app.currentAmbientScene, getActiveActBiome(), now);
+    const ambientBowlId = app.screen === 'bowl_picker' ? (app.selectedBowlId || 'kaya') : (app.run?.bowlId || null);
+    app.renderer.renderAmbientScreen(app.currentAmbientScene, getActiveActBiome(), now, ambientBowlId);
   }
 
   const workMs = performance.now() - workStart;

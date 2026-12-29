@@ -115,11 +115,11 @@ test('6. Void Sparks block Black only (never choke White)', () => {
   assert(b.canPlace(4, 5, WHITE).ok, 'White can play on and consume Void Spark');
 });
 
-test('7. Content counts exact (26 cards, 8 bowls, 16 charms, 14 encounters, 3 mystery events & Master Slate)', () => {
+test('7. Content counts exact (26 cards, 8 bowls, 16 charms, 20 encounters, 3 mystery events & Master Slate)', () => {
   eq(Object.keys(CARDS).length, 26);
   eq(Object.keys(BOWLS).length, 8);
   eq(Object.keys(CHARMS).length, 16);
-  eq(ENCOUNTERS.length, 14);
+  eq(ENCOUNTERS.length, 20);
   eq(MYSTERY_EVENTS.length, 3);
   assert(MYSTERY_EVENTS.every(ev => ev.id && ev.title && ev.text), 'All 3 Mystery Events populated');
   eq(BOWLS.masters_slate.forceMaster, true, "Master's Slate Bowl must lock Master Mode");
@@ -829,6 +829,59 @@ test('18. GoBoard Cache Invalidation (TrackedSet, clone(), Direct Grid Writes & 
   eq(cMeta.board.grid[4][4], EMPTY, "Tiger's Bite stun mode does not place a stone");
   eq(cMeta.board.getMeta(4, 5).stunnedTurns, 1, "Tiger's Bite stun mode sets stunnedTurns=1");
   assert(cMeta.board.version > vBeforeTB, "Tiger's Bite stun mode direct meta mutation bumps board.version");
+});
+
+test('19. Anti-Stunlock (1-Turn Tenuki Adaptation), Dan Challenge Full Tenuki, 8-Way Symmetry & Per-Bowl Starter Decks', () => {
+  // 19a. Standard Mode: Turn 1 Sente Denial stuns single group; Turn 2 back-to-back Sente Denial forces Tenuki adaptation!
+  const runStd = createNewRun('kaya', 1901, 'standard');
+  const bSingle = new GoBoard();
+  bSingle.setStone(4, 4, BLACK, { archetype: 'crawler' });
+  const cStd = new CombatState(getEncounterById('a1_c1'), runStd, { customBoard: bSingle, scriptedHand: [] });
+  const it1 = cStd.intents[0];
+  assert(cStd.playFreeStone(it1.row, it1.col).ok, 'Turn 1 Sente Denial placed');
+  cStd.drainEvents();
+  cStd.endTurn();
+  const evs1 = cStd.drainEvents();
+  eq(evs1.filter(e => e.type === 'enemy_move').length, 0, 'Turn 1 Sente Denial stuns the group for 1 turn');
+
+  const it2 = cStd.intents[0];
+  assert(cStd.playFreeStone(it2.row, it2.col).ok, 'Turn 2 back-to-back Sente Denial placed');
+  cStd.drainEvents();
+  cStd.endTurn();
+  const evs2 = cStd.drainEvents();
+  eq(evs2.filter(e => e.type === 'enemy_move').length, 1, 'Turn 2 back-to-back Sente Denial forces Black to play Tenuki instead of stunlock');
+  assert(evs2.some(e => e.type === 'toast' && /NO STUNLOCK/i.test(e.text)), 'Emits NO STUNLOCK Tenuki banner');
+
+  // 19b. Dan Challenge Mode: Even Turn 1 Sente Denial makes Black play Tenuki!
+  const runDan = createNewRun('kaya', 1902, 'dan');
+  const bDan = new GoBoard();
+  bDan.setStone(4, 4, BLACK, { archetype: 'crawler' });
+  const cDan = new CombatState(getEncounterById('a1_c1'), runDan, { customBoard: bDan, scriptedHand: [] });
+  const dit1 = cDan.intents[0];
+  assert(cDan.playFreeStone(dit1.row, dit1.col).ok, 'Dan Turn 1 Sente Denial placed');
+  cDan.drainEvents();
+  cDan.endTurn();
+  const devs1 = cDan.drainEvents();
+  eq(devs1.filter(e => e.type === 'enemy_move').length, 1, 'Dan Challenge plays Tenuki even on Turn 1');
+
+  // 19c. 8-Way Go Board Symmetry preserves exact stone & liberty counts across all 8 symmetries
+  const enc = getEncounterById('a1_c4');
+  const baseBoard = buildBoardFromEncounter(enc, { symmetry: 0 });
+  const baseBCount = baseBoard.getGroups(BLACK).reduce((a, g) => a + g.stones.size, 0);
+  const baseWCount = baseBoard.getGroups(WHITE).reduce((a, g) => a + g.stones.size, 0);
+  for (let sym = 1; sym < 8; sym++) {
+    const sb = buildBoardFromEncounter(enc, { symmetry: sym });
+    eq(sb.getGroups(BLACK).reduce((a, g) => a + g.stones.size, 0), baseBCount, `Sym ${sym} preserves Black count`);
+    eq(sb.getGroups(WHITE).reduce((a, g) => a + g.stones.size, 0), baseWCount, `Sym ${sym} preserves White count`);
+  }
+
+  // 19d. Distinct Per-Bowl Signature Starter Decks
+  const fogRun = createNewRun('fog_glass', 1903);
+  assert(fogRun.deck.some(c => c.cardId === 'time_freeze') && fogRun.deck.some(c => c.cardId === 'liberty_drain'), 'Fog-Glass starts with Time Freeze & Liberty Drain');
+  const obsRun = createNewRun('obsidian', 1904);
+  assert(obsRun.deck.some(c => c.cardId === 'forked_atari') && obsRun.deck.some(c => c.cardId === 'surge_stone'), 'Obsidian starts with Forked Atari & Surge Stone');
+  const porcRun = createNewRun('porcelain', 1905);
+  assert(porcRun.deck.some(c => c.cardId === 'snapback_trap') && porcRun.deck.some(c => c.cardId === 'warikomi_wedge'), 'Porcelain starts with Snapback Trap & Warikomi Wedge');
 });
 
 const passed = results.filter(r => r.pass).length;

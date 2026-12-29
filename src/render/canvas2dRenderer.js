@@ -11,6 +11,7 @@
  */
 
 import { BLACK, BOARD_SIZE, CRACKED, HOSHI_KEYS, WHITE, keyOf, parseKey } from '../engine/goBoard.js';
+import { BOWL_THEMES } from '../engine/content.js';
 import { STONE_SPRITE_REG, getLocalPitch, getStone3DParams, isBossDemonStone, isBossEncounter } from './renderer.js';
 
 export { STONE_SPRITE_REG };
@@ -222,7 +223,7 @@ export class Canvas2DRenderer {
   }
 
   // Non-combat live animated atmosphere behind Title, Bowl Picker, 3-Act Map, Merchant, Shrine, Victory/Defeat
-  renderAmbientOnly(scene, biomeKey, timeMs) {
+  renderAmbientOnly(scene, biomeKey, timeMs, bowlId = null) {
     const ctx = this.ctx;
     const t = timeMs / 1000;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -230,23 +231,48 @@ export class Canvas2DRenderer {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
+    const bowlTheme = bowlId ? BOWL_THEMES[bowlId] : null;
     const hasPreset = Object.prototype.hasOwnProperty.call(AMBIENT_PRESETS, scene);
     const fallbackBiome = BIOMES[biomeKey] ? biomeKey : 'moss';
-    const preset = hasPreset ? AMBIENT_PRESETS[scene] : {
-      colors: BIOMES[fallbackBiome].moteColors,
-      ray: BIOMES[fallbackBiome].rayColor,
-      speed: 14,
-      driftUp: true,
-    };
-    this.lastAmbientPreset = hasPreset ? scene : fallbackBiome;
-    this._drawAmbientField(ctx, preset.colors, preset.ray, preset.speed, t);
+    let colors, ray, speed, weather;
+    if (bowlTheme && (scene === 'bowl_picker' || !hasPreset)) {
+      colors = bowlTheme.moteColors;
+      ray = bowlTheme.rayColor;
+      speed = bowlTheme.weather === 'embers' ? 24 : (bowlTheme.weather === 'storm' ? 22 : 15);
+      weather = bowlTheme.weather;
+      this.lastAmbientPreset = `${scene}:${bowlId}`;
+    } else if (hasPreset) {
+      const preset = AMBIENT_PRESETS[scene];
+      colors = preset.colors;
+      ray = preset.ray;
+      speed = preset.speed;
+      weather = 'fireflies';
+      this.lastAmbientPreset = scene;
+    } else {
+      colors = BIOMES[fallbackBiome].moteColors;
+      ray = BIOMES[fallbackBiome].rayColor;
+      speed = 14;
+      weather = 'fireflies';
+      this.lastAmbientPreset = fallbackBiome;
+    }
+    this._drawAmbientField(ctx, colors, ray, speed, t, weather);
     ctx.restore();
+  }
+
+  _resolveBiomeWithBowl(biomeKey, bowlId) {
+    const base = BIOMES[biomeKey] || BIOMES.moss;
+    const ov = bowlId && BOWL_THEMES[bowlId]?.boardOverrides;
+    if (!ov) return base;
+    return { ...base, ...ov };
   }
 
   render(state, geom, particles, timeMs) {
     const ctx = this.ctx;
     const biomeKey = state.biome === 'crystal' ? 'crystal' : (state.biome === 'obsidian' ? 'obsidian' : 'moss');
-    const biome = BIOMES[biomeKey] || BIOMES.moss;
+    const bowlId = state.bowlId || null;
+    const bowlTheme = bowlId ? BOWL_THEMES[bowlId] : null;
+    const biome = this._resolveBiomeWithBowl(biomeKey, bowlId);
+    const cacheTag = bowlId ? `${biomeKey}:${bowlId}` : biomeKey;
     const t = timeMs / 1000;
     const [sx, sy] = particles.getShakeOffset();
 
@@ -255,14 +281,18 @@ export class Canvas2DRenderer {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // 1. Live ambient volumetric light shafts & drifting biome motes (over painted #biome-backdrop!)
-    this.lastAmbientPreset = biomeKey;
-    this._drawAmbientField(ctx, biome.moteColors, biome.rayColor, biomeKey === 'obsidian' ? 20 : 14, t);
+    // 1. Live ambient volumetric light shafts & per-Bowl bespoke weather (snow, embers, sakura, lotus, gold, storm)
+    this.lastAmbientPreset = cacheTag;
+    const weather = bowlTheme?.weather || (biomeKey === 'obsidian' ? 'embers' : 'fireflies');
+    const moteCols = bowlTheme?.moteColors || biome.moteColors;
+    const rayCol = bowlTheme?.rayColor || biome.rayColor;
+    const moteSpd = weather === 'embers' ? 24 : (weather === 'storm' ? 22 : (biomeKey === 'obsidian' ? 20 : 14));
+    this._drawAmbientField(ctx, moteCols, rayCol, moteSpd, t, weather);
 
     ctx.translate(sx, sy);
 
     // 2. Cached Carved 3D Stone Slab + Chasm Drop Shadow + Etched 9x9 Grid + Hoshi Stars (1 drawImage!)
-    this._ensureSlabCache(biomeKey, biome, geom);
+    this._ensureSlabCache(biomeKey, biome, geom, cacheTag);
     if (this.slabCache) {
       ctx.drawImage(
         this.slabCache,
@@ -274,7 +304,7 @@ export class Canvas2DRenderer {
     }
 
     // 2b. Cached Sculpted 3D Architectural Board Frame (Corner Bastions, Edge Clasps, Temple Pedestal — shared 1:1 with WebGPU!)
-    this._drawArchitecturalBoardFrame(ctx, biomeKey, biome, geom, t);
+    this._drawArchitecturalBoardFrame(ctx, biomeKey, biome, geom, t, cacheTag);
 
     // Subtle animated breathing rune sheen along the slab bezel
     this._drawBreathingRimSheen(ctx, biome, geom, t);
@@ -389,7 +419,10 @@ export class Canvas2DRenderer {
   renderWebGPUOverlay(state, geom, particles, timeMs) {
     const ctx = this.ctx;
     const biomeKey = state.biome === 'crystal' ? 'crystal' : (state.biome === 'obsidian' ? 'obsidian' : 'moss');
-    const biome = BIOMES[biomeKey] || BIOMES.moss;
+    const bowlId = state.bowlId || null;
+    const bowlTheme = bowlId ? BOWL_THEMES[bowlId] : null;
+    const biome = this._resolveBiomeWithBowl(biomeKey, bowlId);
+    const cacheTag = bowlId ? `${biomeKey}:${bowlId}` : biomeKey;
     const t = timeMs / 1000;
     const [sx, sy] = particles.getShakeOffset();
     const board = state.board;
@@ -399,15 +432,28 @@ export class Canvas2DRenderer {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // Live ambient biome motes & volumetric shafts around the floating WebGPU slab
-    this.lastAmbientPreset = biomeKey;
-    this._drawAmbientField(ctx, biome.moteColors, biome.rayColor, biomeKey === 'obsidian' ? 20 : 14, t);
+    // Live ambient per-Bowl weather & volumetric shafts around the floating WebGPU slab
+    this.lastAmbientPreset = cacheTag;
+    const weather = bowlTheme?.weather || (biomeKey === 'obsidian' ? 'embers' : 'fireflies');
+    const moteCols = bowlTheme?.moteColors || biome.moteColors;
+    const rayCol = bowlTheme?.rayColor || biome.rayColor;
+    const moteSpd = weather === 'embers' ? 24 : (weather === 'storm' ? 22 : (biomeKey === 'obsidian' ? 20 : 14));
+    this._drawAmbientField(ctx, moteCols, rayCol, moteSpd, t, weather);
 
     ctx.translate(sx, sy);
 
+    // Subtle per-Bowl atmospheric wash across the carved slab surface (keeps stone texture sharp!)
+    if (biome.slabWash && geom.boardSize > 0) {
+      ctx.save();
+      this._traceBoardOutline(ctx, geom, 0.468);
+      ctx.fillStyle = biome.slabWash;
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Sculpted 3D Architectural Board Frame (Corner Bastions, Mid-Edge Bronze Clasps, Recessed Tablet Rim,
     // and Carved Temple-Relief Front Pedestal Cliff — cached 1 drawImage/frame, 100% WebGPU/Canvas2D parity!)
-    this._drawArchitecturalBoardFrame(ctx, biomeKey, biome, geom, t);
+    this._drawArchitecturalBoardFrame(ctx, biomeKey, biome, geom, t, cacheTag);
 
     // Bomb scorch decals
     this._drawScorchDecals(ctx, geom, particles);
@@ -515,8 +561,8 @@ export class Canvas2DRenderer {
     ctx.restore();
   }
 
-  _drawAmbientField(ctx, colors, rayColor, speed, t) {
-    // 1. Subtle breathing angled volumetric light shafts
+  _drawAmbientField(ctx, colors, rayColor, speed, t, weather = 'fireflies') {
+    // 1. Subtle breathing angled volumetric light shafts (aurora ribbon for Fog-Glass snow!)
     const rayPulse = 0.72 + 0.28 * Math.sin(t * 0.75);
     ctx.save();
     ctx.globalAlpha = rayPulse;
@@ -533,35 +579,105 @@ export class Canvas2DRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // 2. Zero-GC drifting glowing dust motes / fireflies / volcanic embers
+    // Extra shimmering aurora curtain for Fog-Glass snow & subtle storm-flash glint for Master's Slate
+    if (weather === 'snow') {
+      const aX = this.cssW * 0.35 + Math.sin(t * 0.34) * 70;
+      const aGrad = ctx.createLinearGradient(aX, 0, aX + 180, this.cssH * 0.45);
+      aGrad.addColorStop(0, 'rgba(116, 246, 232, 0.10)');
+      aGrad.addColorStop(0.55, 'rgba(164, 134, 255, 0.07)');
+      aGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aGrad;
+      ctx.fillRect(0, 0, this.cssW, this.cssH * 0.52);
+    } else if (weather === 'storm') {
+      const flashWave = Math.sin(t * 0.7) * Math.sin(t * 3.9);
+      if (flashWave > 0.94) {
+        ctx.globalAlpha = (flashWave - 0.94) * 2.2;
+        ctx.fillStyle = 'rgba(186, 152, 255, 0.16)';
+        ctx.fillRect(0, 0, this.cssW, this.cssH);
+      }
+    }
+
+    // 2. Zero-GC bespoke per-Bowl weather particles (snowflakes, embers, sakura petals, gold diamonds, stars, wisps)
     const hSpan = this.cssH + 40;
+    const wSpan = this.cssW + 40;
+    const fallsDown = weather === 'snow' || weather === 'sakura';
     for (let i = 0; i < AMBIENT_COUNT; i++) {
       const m = this.ambientMotes[i];
-      const yPos = hSpan - (((m.yOffset * hSpan + t * speed * m.speedScale) % hSpan + hSpan) % hSpan) - 20;
-      const xPos = m.xFrac * this.cssW + Math.sin(t * m.swayFreq + m.phase) * m.swayAmp;
-      const twinkle = 0.22 + 0.42 * (0.5 + 0.5 * Math.sin(t * 2.1 + m.phase * 2.3));
+      const yTravel = ((m.yOffset * hSpan + t * speed * m.speedScale) % hSpan + hSpan) % hSpan;
+      const yPos = fallsDown ? (yTravel - 20) : (hSpan - yTravel - 20);
+      const windShift = weather === 'storm'
+        ? (((m.xFrac * wSpan + t * 38 * m.speedScale) % wSpan + wSpan) % wSpan) - 20
+        : (weather === 'sakura' ? (((m.xFrac * wSpan + t * 14 * m.speedScale) % wSpan + wSpan) % wSpan) - 20 : m.xFrac * this.cssW);
+      const xPos = windShift + Math.sin(t * m.swayFreq + m.phase) * m.swayAmp;
+      const twinkle = 0.24 + 0.48 * (0.5 + 0.5 * Math.sin(t * 2.1 + m.phase * 2.3));
       const col = colors[m.colorIdx % colors.length];
-      ctx.globalAlpha = twinkle * 0.35;
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.arc(xPos, yPos, m.size * 2.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = twinkle;
-      ctx.beginPath();
-      ctx.arc(xPos, yPos, m.size, 0, Math.PI * 2);
-      ctx.fill();
+
+      if (weather === 'sakura') {
+        ctx.save();
+        ctx.translate(xPos, yPos);
+        ctx.rotate(t * 0.9 * m.speedScale + m.phase);
+        ctx.globalAlpha = twinkle * 0.92;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, m.size * 2.2, m.size * 1.15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (weather === 'golddust' || weather === 'stardust') {
+        const s = m.size * 1.55;
+        ctx.globalAlpha = twinkle * 0.32;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(xPos, yPos, s * 1.7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = twinkle;
+        ctx.beginPath();
+        ctx.moveTo(xPos, yPos - s);
+        ctx.lineTo(xPos + s * 0.42, yPos);
+        ctx.lineTo(xPos, yPos + s);
+        ctx.lineTo(xPos - s * 0.42, yPos);
+        ctx.closePath();
+        ctx.fill();
+      } else if (weather === 'snow') {
+        ctx.globalAlpha = twinkle * 0.36;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(xPos, yPos, m.size * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = twinkle * 0.95;
+        ctx.beginPath();
+        ctx.arc(xPos, yPos, m.size * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (weather === 'storm') {
+        ctx.globalAlpha = twinkle * 0.72;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(xPos - 7, yPos + 3);
+        ctx.lineTo(xPos + 7, yPos - 3);
+        ctx.stroke();
+      } else {
+        ctx.globalAlpha = twinkle * 0.38;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(xPos, yPos, m.size * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = twinkle;
+        ctx.beginPath();
+        ctx.arc(xPos, yPos, m.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
 
-  _ensureSlabCache(biomeKey, biome, geom) {
+  _ensureSlabCache(biomeKey, biome, geom, cacheTag = biomeKey) {
     if (geom.boardSize <= 0) {
       this.slabCache = null;
       this.slabCacheKey = null;
       return;
     }
     const imgVer = this.assets ? this.assets.getVersion(biomeKey) : 0;
-    const key = `${biomeKey}|${geom.boardSize.toFixed(2)}|${geom.thetaRad.toFixed(5)}|${(geom.slabSkirtPx || 0).toFixed(2)}|${this.dpr}|${imgVer}`;
+    const key = `${cacheTag}|${geom.boardSize.toFixed(2)}|${geom.thetaRad.toFixed(5)}|${(geom.slabSkirtPx || 0).toFixed(2)}|${this.dpr}|${imgVer}`;
     if (this.slabCacheKey === key && this.slabCache) return;
 
     const tl = geom.projectBoard(-0.5, -0.5);
@@ -672,7 +788,11 @@ export class Canvas2DRenderer {
         const dh = (pL1.y - pL0.y) + 0.75;
         ctx.drawImage(boardImg, 0, f0 * ih, iw, Math.max(1, (f1 - f0) * ih + 0.5), dx, dy, dw, dh);
       }
-      // Subtle vignette over stone surface for stone contrast
+      // Subtle vignette & per-Bowl atmospheric stone wash for stone contrast
+      if (biome.slabWash) {
+        ctx.fillStyle = biome.slabWash;
+        ctx.fillRect(bl.x - 10, tl.y - 10, (br.x - bl.x) + 20, (bl.y - tl.y) + 20);
+      }
       const vig = ctx.createRadialGradient(geom.centerX, geom.centerY - 10, geom.boardSize * 0.14, geom.centerX, geom.centerY, geom.boardSize * 0.62);
       vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
       vig.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
@@ -739,9 +859,9 @@ export class Canvas2DRenderer {
     ctx.restore();
   }
 
-  _drawArchitecturalBoardFrame(ctx, biomeKey, biome, geom, t) {
+  _drawArchitecturalBoardFrame(ctx, biomeKey, biome, geom, t, cacheTag = biomeKey) {
     if (geom.boardSize <= 0) return;
-    this._ensureArchFrameCache(biomeKey, biome, geom);
+    this._ensureArchFrameCache(biomeKey, biome, geom, cacheTag);
     if (this.archFrameCache) {
       ctx.drawImage(
         this.archFrameCache,
@@ -777,9 +897,9 @@ export class Canvas2DRenderer {
     ctx.restore();
   }
 
-  _ensureArchFrameCache(biomeKey, biome, geom) {
+  _ensureArchFrameCache(biomeKey, biome, geom, cacheTag = biomeKey) {
     const imgVer = this.assets ? this.assets.getVersion(biomeKey) : 0;
-    const key = `arch7a|${biomeKey}|${geom.boardSize.toFixed(2)}|${geom.thetaRad.toFixed(5)}|${(geom.slabSkirtPx || 0).toFixed(2)}|${this.dpr}|${imgVer}`;
+    const key = `arch7a|${cacheTag}|${geom.boardSize.toFixed(2)}|${geom.thetaRad.toFixed(5)}|${(geom.slabSkirtPx || 0).toFixed(2)}|${this.dpr}|${imgVer}`;
     if (this.archFrameCacheKey === key && this.archFrameCache) return;
 
     const tl = geom.projectBoard(-0.54, -0.53);

@@ -208,74 +208,227 @@ export const BOWLS = {
   kaya: {
     id: 'kaya', name: 'Kaya Wood Bowl',
     tag: 'Balanced · 5 ♥ · 3 Energy · +50g',
-    desc: 'Warm golden hinoki bowl. Clean baseline for reading Sente & Liberties.',
+    desc: 'Warm golden hinoki bowl. Clean baseline deck for reading Sente & Liberties.',
     accent: '#d8a657', rim: '#8f5d2b',
+    starterDeck: ['double_move', 'bomb_stone', 'ladder_maker', 'push_stone', 'ko_breaker', 'calm_breath'],
     maxHearts: 5, maxEnergy: 3, baseDraw: 4, startGold: 50, startCharms: 0,
     extraCards: [], freeRerolls: false, goldPerMultiCap: 0, koSacBonus: false,
     firstAtariStun: false, turn1BonusEnergy: 0, turn1DrawPenalty: 0, forceMaster: false,
   },
   obsidian: {
     id: 'obsidian', name: 'Obsidian Bowl',
-    tag: '+1 Max Energy · −1 Max ♥',
-    desc: 'Crackling volcanic bowl for explosive 4-Energy multi-card turns.',
+    tag: '+1 Max Energy · −1 Max ♥ · Starts w/ Forked Atari & Surge',
+    desc: 'Volcanic caldera bowl built for explosive 4-Energy storm & Atari combos.',
     accent: '#ff5d38', rim: '#2b1822',
+    starterDeck: ['double_move', 'bomb_stone', 'forked_atari', 'surge_stone', 'push_stone', 'calm_breath'],
     maxHearts: 4, maxEnergy: 4, baseDraw: 4, startGold: 0, startCharms: 0,
     extraCards: [], freeRerolls: false, goldPerMultiCap: 0, koSacBonus: false,
     firstAtariStun: false, turn1BonusEnergy: 0, turn1DrawPenalty: 0, forceMaster: false,
   },
   jade: {
     id: 'jade', name: 'Jade Lotus Bowl',
-    tag: 'Start with 2 Charms · −1 Max ♥ · −1 Turn-1 Draw',
-    desc: 'Translucent emerald jade bowl. Relic-synergy buildcraft from Floor 1.',
+    tag: 'Start w/ 2 Charms · Tiger’s Bite & Bamboo · −1 ♥',
+    desc: 'Imperial emerald lotus bowl. Shape-synergy & relic buildcraft from Floor 1.',
     accent: '#4de6b8', rim: '#1a6654',
+    starterDeck: ['double_move', 'bomb_stone', 'tigers_bite', 'bamboo_fortress', 'push_stone', 'calm_breath'],
     maxHearts: 4, maxEnergy: 3, baseDraw: 4, startGold: 0, startCharms: 2,
     extraCards: [], freeRerolls: false, goldPerMultiCap: 0, koSacBonus: false,
     firstAtariStun: false, turn1BonusEnergy: 0, turn1DrawPenalty: 1, forceMaster: false,
   },
   twin_stone: {
     id: 'twin_stone', name: 'Twin-Stone Bowl',
-    tag: '+Double Move & +Bomb · −1 Max ♥ · −1 Turn-1 Energy',
-    desc: 'Dual-chamber marble bowl built for high-wire multi-stone demolition.',
+    tag: '+Double Move & +Bomb · −1 ♥ · −1 Turn-1 Energy',
+    desc: 'Astral marble dual-chamber bowl built for high-wire multi-stone demolition.',
     accent: '#e2e8f0', rim: '#6c7a89',
+    starterDeck: ['double_move', 'bomb_stone', 'ladder_maker', 'push_stone', 'ko_breaker', 'calm_breath'],
     maxHearts: 4, maxEnergy: 3, baseDraw: 4, startGold: 0, startCharms: 0,
     extraCards: ['double_move', 'bomb_stone'], freeRerolls: false, goldPerMultiCap: 0, koSacBonus: false,
     firstAtariStun: false, turn1BonusEnergy: -1, turn1DrawPenalty: 0, forceMaster: false,
   },
   porcelain: {
     id: 'porcelain', name: 'Cracked Porcelain Bowl',
-    tag: 'Ko or Sacrifice → +1 Energy & Draw 1',
-    desc: 'Kintsugi gold-repaired ceramic rewarding fearless throw-ins and Ko fights.',
+    tag: 'Ko/Sacrifice → +1E & Draw · Snapback & Warikomi',
+    desc: 'Kintsugi twilight ceramic rewarding fearless throw-ins, traps, and Ko fights.',
     accent: '#f5d27a', rim: '#c4b8a6',
+    starterDeck: ['double_move', 'bomb_stone', 'snapback_trap', 'warikomi_wedge', 'ko_breaker', 'martyrs_seal'],
     maxHearts: 5, maxEnergy: 3, baseDraw: 4, startGold: 0, startCharms: 0,
     extraCards: [], freeRerolls: false, goldPerMultiCap: 0, koSacBonus: true,
     firstAtariStun: false, turn1BonusEnergy: 0, turn1DrawPenalty: 0, forceMaster: false,
   },
   golden: {
     id: 'golden', name: 'Golden Dragon Bowl',
-    tag: 'Free Rerolls · +15g per 3+ Capture',
-    desc: 'Hammered gold bowl that prints Gold on big captures for stacked shops.',
+    tag: 'Free Rerolls · +15g / 3+ Cap · Net Snare & Surge',
+    desc: 'Imperial dragon vault bowl that snares big groups for massive Gold payouts.',
     accent: '#ffd04d', rim: '#9e6c14',
+    starterDeck: ['double_move', 'bomb_stone', 'net_snare', 'surge_stone', 'ladder_maker', 'calm_breath'],
     maxHearts: 5, maxEnergy: 3, baseDraw: 4, startGold: 0, startCharms: 0,
     extraCards: [], freeRerolls: true, goldPerMultiCap: 15, koSacBonus: false,
     firstAtariStun: false, turn1BonusEnergy: 0, turn1DrawPenalty: 0, forceMaster: false,
   },
   fog_glass: {
     id: 'fog_glass', name: 'Fog-Glass Bowl',
-    tag: 'First Atari/Floor Stuns · 5 ♥',
-    desc: 'Frosted crystal bowl that freezes the first Black group you put in Atari each floor.',
+    tag: '1st Atari Stuns · Starts w/ Time Freeze & Liberty Drain',
+    desc: 'Glacial frosted-crystal bowl built around deep frost freezes & liberty locks.',
     accent: '#7cd4ff', rim: '#3a6278',
+    starterDeck: ['double_move', 'bomb_stone', 'time_freeze', 'liberty_drain', 'ladder_maker', 'calm_breath'],
     maxHearts: 5, maxEnergy: 3, baseDraw: 4, startGold: 0, startCharms: 0,
     extraCards: [], freeRerolls: false, goldPerMultiCap: 0, koSacBonus: false,
     firstAtariStun: true, turn1BonusEnergy: 0, turn1DrawPenalty: 0, forceMaster: false,
   },
   masters_slate: {
     id: 'masters_slate', name: "Master's Slate Bowl",
-    tag: 'Master Mode Locked · +2 Energy Turn 1',
-    desc: 'Pure Go reading prestige challenge: hides assist forecasts for massive Turn-1 tempo.',
+    tag: 'Master Mode · +2E Turn 1 · Hoshi & Ko Provocation',
+    desc: 'Storm-summit slate bowl: hides assist forecasts for massive Turn-1 reading tempo.',
     accent: '#a78bfa', rim: '#262333',
+    starterDeck: ['double_move', 'hoshi_awakening', 'ko_provocation', 'ladder_maker', 'push_stone', 'calm_breath'],
     maxHearts: 5, maxEnergy: 3, baseDraw: 4, startGold: 0, startCharms: 0,
     extraCards: [], freeRerolls: false, goldPerMultiCap: 0, koSacBonus: false,
     firstAtariStun: false, turn1BonusEnergy: 2, turn1DrawPenalty: 0, forceMaster: true,
+  },
+};
+
+/**
+ * Per-Bowl × Per-Act Visual Atmosphere & Board Material Themes.
+ * Every Bowl run transforms the world's lighting, sky/backdrop grading, animated weather
+ * (snow, embers, sakura, lotus wisps, gold leaf, stardust, storm mist, fireflies),
+ * and the carved Go board's glowing seam, corner gems, Hoshi stars, and subtle slab wash!
+ */
+export const BOWL_THEMES = {
+  kaya: {
+    worldName: 'Golden Hinoki Sanctuary',
+    weather: 'fireflies',
+    actFilters: {
+      1: 'saturate(1.12) contrast(1.06) brightness(1.0)',
+      2: 'hue-rotate(-14deg) saturate(1.16) contrast(1.08) brightness(0.96)',
+      3: 'hue-rotate(-6deg) saturate(1.22) contrast(1.10) brightness(0.96)',
+    },
+    actTint: {
+      1: 'radial-gradient(ellipse at 18% 22%, rgba(255, 198, 96, 0.22), transparent 52%), radial-gradient(ellipse at 84% 78%, rgba(212, 140, 48, 0.18), transparent 55%)',
+      2: 'radial-gradient(ellipse at 20% 20%, rgba(244, 178, 86, 0.18), transparent 50%), radial-gradient(ellipse at 82% 76%, rgba(164, 114, 240, 0.20), transparent 55%)',
+      3: 'radial-gradient(ellipse at 50% 85%, rgba(255, 130, 42, 0.26), transparent 55%), radial-gradient(ellipse at 18% 18%, rgba(240, 180, 74, 0.16), transparent 48%)',
+    },
+    moteColors: ['#ffe48a', '#ffb85c', '#a8f4c6'],
+    rayColor: 'rgba(255, 212, 128, 0.068)',
+    boardOverrides: { seam: '#e8b954', crystal: '#ffd670', hoshi: '#ffd978', glow: 'rgba(232, 185, 84, 0.24)', slabWash: 'rgba(218, 162, 64, 0.07)' },
+  },
+  obsidian: {
+    worldName: 'Volcanic Magma Caldera',
+    weather: 'embers',
+    actFilters: {
+      1: 'saturate(1.12) contrast(1.06) brightness(0.95)',
+      2: 'hue-rotate(112deg) saturate(1.55) contrast(1.14) brightness(0.88)',
+      3: 'saturate(1.32) contrast(1.14) brightness(0.95)',
+    },
+    actTint: {
+      1: 'radial-gradient(ellipse at 50% 94%, rgba(255, 78, 24, 0.34), transparent 58%), radial-gradient(ellipse at 15% 22%, rgba(255, 120, 40, 0.20), transparent 50%)',
+      2: 'radial-gradient(ellipse at 50% 92%, rgba(255, 58, 36, 0.36), transparent 56%), radial-gradient(ellipse at 85% 20%, rgba(255, 92, 122, 0.22), transparent 52%)',
+      3: 'radial-gradient(ellipse at 50% 95%, rgba(255, 66, 20, 0.42), transparent 60%), radial-gradient(ellipse at 50% 10%, rgba(210, 38, 24, 0.18), transparent 48%)',
+    },
+    moteColors: ['#ff6a2c', '#ffb648', '#ff3d24'],
+    rayColor: 'rgba(255, 102, 46, 0.072)',
+    boardOverrides: { seam: '#ff642e', crystal: '#ff8a48', hoshi: '#ffa052', glow: 'rgba(255, 96, 40, 0.30)', slabWash: 'rgba(220, 56, 24, 0.11)' },
+  },
+  jade: {
+    worldName: 'Imperial Jade Lotus Pond',
+    weather: 'lotus',
+    actFilters: {
+      1: 'saturate(1.10) contrast(1.06) brightness(0.96)',
+      2: 'hue-rotate(-36deg) saturate(1.32) contrast(1.08) brightness(0.96)',
+      3: 'hue-rotate(138deg) saturate(1.30) contrast(1.10) brightness(0.92)',
+    },
+    actTint: {
+      1: 'radial-gradient(ellipse at 22% 78%, rgba(42, 232, 178, 0.28), transparent 56%), radial-gradient(ellipse at 80% 24%, rgba(255, 152, 204, 0.16), transparent 48%)',
+      2: 'radial-gradient(ellipse at 20% 22%, rgba(56, 246, 198, 0.26), transparent 54%), radial-gradient(ellipse at 82% 80%, rgba(16, 186, 148, 0.26), transparent 56%)',
+      3: 'radial-gradient(ellipse at 50% 88%, rgba(34, 224, 168, 0.30), transparent 58%), radial-gradient(ellipse at 18% 20%, rgba(255, 138, 196, 0.14), transparent 48%)',
+    },
+    moteColors: ['#56f4c4', '#a8ffea', '#ffb0d8'],
+    rayColor: 'rgba(68, 240, 190, 0.072)',
+    boardOverrides: { seam: '#3ef0ba', crystal: '#72ffd6', hoshi: '#7efad4', glow: 'rgba(62, 240, 186, 0.28)', slabWash: 'rgba(32, 196, 148, 0.10)' },
+  },
+  twin_stone: {
+    worldName: 'Astral Marble Observatory',
+    weather: 'stardust',
+    actFilters: {
+      1: 'hue-rotate(76deg) saturate(0.72) contrast(1.16) brightness(0.96)',
+      2: 'hue-rotate(24deg) saturate(0.84) contrast(1.16) brightness(0.96)',
+      3: 'hue-rotate(205deg) saturate(0.68) contrast(1.20) brightness(0.94)',
+    },
+    actTint: {
+      1: 'radial-gradient(ellipse at 24% 18%, rgba(214, 230, 255, 0.24), transparent 52%), radial-gradient(ellipse at 78% 82%, rgba(124, 152, 220, 0.22), transparent 56%)',
+      2: 'radial-gradient(ellipse at 78% 18%, rgba(226, 238, 255, 0.24), transparent 52%), radial-gradient(ellipse at 22% 82%, rgba(114, 140, 232, 0.26), transparent 56%)',
+      3: 'radial-gradient(ellipse at 50% 14%, rgba(235, 240, 255, 0.22), transparent 48%), radial-gradient(ellipse at 50% 90%, rgba(154, 172, 218, 0.22), transparent 55%)',
+    },
+    moteColors: ['#f2f6ff', '#b8ceff', '#d4e2ff'],
+    rayColor: 'rgba(218, 230, 255, 0.068)',
+    boardOverrides: { seam: '#d8e4ff', crystal: '#eef4ff', hoshi: '#e6eeff', glow: 'rgba(212, 226, 255, 0.26)', slabWash: 'rgba(170, 192, 232, 0.08)' },
+  },
+  porcelain: {
+    worldName: 'Kintsugi Twilight Garden',
+    weather: 'sakura',
+    actFilters: {
+      1: 'saturate(1.08) contrast(1.06) brightness(0.94)',
+      2: 'hue-rotate(122deg) saturate(1.28) contrast(1.08) brightness(0.95)',
+      3: 'hue-rotate(-24deg) saturate(1.22) contrast(1.10) brightness(0.95)',
+    },
+    actTint: {
+      1: 'radial-gradient(ellipse at 20% 24%, rgba(255, 166, 188, 0.26), transparent 54%), radial-gradient(ellipse at 82% 76%, rgba(248, 200, 108, 0.24), transparent 54%)',
+      2: 'radial-gradient(ellipse at 78% 22%, rgba(255, 152, 184, 0.26), transparent 52%), radial-gradient(ellipse at 20% 80%, rgba(252, 206, 114, 0.24), transparent 54%)',
+      3: 'radial-gradient(ellipse at 50% 84%, rgba(244, 182, 92, 0.28), transparent 56%), radial-gradient(ellipse at 20% 20%, rgba(242, 126, 158, 0.22), transparent 52%)',
+    },
+    moteColors: ['#ffb8cb', '#ffe296', '#ff8fb0'],
+    rayColor: 'rgba(255, 196, 168, 0.068)',
+    boardOverrides: { seam: '#f5cc72', crystal: '#ffb6c8', hoshi: '#ffd884', glow: 'rgba(245, 204, 114, 0.26)', slabWash: 'rgba(226, 148, 164, 0.09)' },
+  },
+  golden: {
+    worldName: 'Imperial Dragon Treasury',
+    weather: 'golddust',
+    actFilters: {
+      1: 'sepia(0.18) saturate(1.42) contrast(1.08) brightness(0.96)',
+      2: 'hue-rotate(-148deg) sepia(0.28) saturate(1.68) contrast(1.10) brightness(0.96)',
+      3: 'hue-rotate(16deg) sepia(0.24) saturate(1.55) contrast(1.12) brightness(0.96)',
+    },
+    actTint: {
+      1: 'radial-gradient(ellipse at 50% 16%, rgba(255, 214, 82, 0.30), transparent 54%), radial-gradient(ellipse at 18% 82%, rgba(230, 156, 36, 0.22), transparent 52%)',
+      2: 'radial-gradient(ellipse at 22% 22%, rgba(255, 218, 92, 0.30), transparent 52%), radial-gradient(ellipse at 82% 78%, rgba(242, 168, 42, 0.24), transparent 54%)',
+      3: 'radial-gradient(ellipse at 50% 88%, rgba(255, 196, 56, 0.34), transparent 58%), radial-gradient(ellipse at 50% 14%, rgba(255, 224, 108, 0.22), transparent 48%)',
+    },
+    moteColors: ['#ffe468', '#ffb830', '#fff2a8'],
+    rayColor: 'rgba(255, 214, 88, 0.082)',
+    boardOverrides: { seam: '#ffd24c', crystal: '#ffe478', hoshi: '#ffe26a', glow: 'rgba(255, 210, 76, 0.30)', slabWash: 'rgba(240, 186, 48, 0.11)' },
+  },
+  fog_glass: {
+    worldName: 'Glacial Aurora Monastery',
+    weather: 'snow',
+    actFilters: {
+      1: 'saturate(1.08) contrast(1.06) brightness(0.95)',
+      2: 'hue-rotate(-8deg) saturate(1.22) contrast(1.08) brightness(1.04)',
+      3: 'hue-rotate(174deg) saturate(1.26) contrast(1.12) brightness(0.98)',
+    },
+    actTint: {
+      1: 'linear-gradient(155deg, rgba(112, 232, 255, 0.22) 0%, rgba(140, 178, 255, 0.10) 42%, rgba(26, 62, 108, 0.28) 100%)',
+      2: 'linear-gradient(148deg, rgba(92, 248, 236, 0.22) 0%, rgba(148, 132, 255, 0.16) 46%, rgba(18, 44, 92, 0.30) 100%)',
+      3: 'linear-gradient(160deg, rgba(108, 226, 255, 0.24) 0%, rgba(92, 128, 230, 0.16) 48%, rgba(10, 26, 64, 0.36) 100%)',
+    },
+    moteColors: ['#e8fbff', '#8ee8ff', '#c4d8ff'],
+    rayColor: 'rgba(136, 236, 255, 0.085)',
+    boardOverrides: { seam: '#7ce8ff', crystal: '#bceeff', hoshi: '#a8f2ff', glow: 'rgba(124, 232, 255, 0.30)', slabWash: 'rgba(116, 212, 248, 0.13)' },
+  },
+  masters_slate: {
+    worldName: 'Ink-Wash Storm Summit',
+    weather: 'storm',
+    actFilters: {
+      1: 'hue-rotate(108deg) saturate(1.15) contrast(1.16) brightness(0.88)',
+      2: 'hue-rotate(56deg) saturate(1.32) contrast(1.18) brightness(0.90)',
+      3: 'hue-rotate(242deg) saturate(1.24) contrast(1.18) brightness(0.88)',
+    },
+    actTint: {
+      1: 'radial-gradient(ellipse at 76% 18%, rgba(168, 124, 255, 0.26), transparent 52%), radial-gradient(ellipse at 20% 82%, rgba(76, 84, 168, 0.28), transparent 56%)',
+      2: 'radial-gradient(ellipse at 22% 18%, rgba(186, 134, 255, 0.28), transparent 52%), radial-gradient(ellipse at 80% 80%, rgba(92, 74, 186, 0.28), transparent 56%)',
+      3: 'radial-gradient(ellipse at 50% 16%, rgba(192, 132, 255, 0.30), transparent 52%), radial-gradient(ellipse at 50% 90%, rgba(74, 52, 148, 0.34), transparent 58%)',
+    },
+    moteColors: ['#c8a8ff', '#9278ff', '#e4d8ff'],
+    rayColor: 'rgba(168, 136, 255, 0.078)',
+    boardOverrides: { seam: '#b492ff', crystal: '#d4beff', hoshi: '#cbb2ff', glow: 'rgba(180, 146, 255, 0.28)', slabWash: 'rgba(116, 88, 206, 0.12)' },
   },
 };
 
@@ -319,6 +472,18 @@ export const ENCOUNTERS = [
     cracks: [],
   },
   {
+    id: 'a1_c4', name: 'Cross-Cut Courtyard', act: 1, tier: 'combat', turnLimit: 10, bossId: null,
+    black: [[3, 3, 'hunter', false], [4, 4, 'hunter', false], [4, 5, 'crawler', false], [7, 2, 'crawler', false], [7, 3, 'crawler', false]],
+    white: [[3, 4], [4, 3], [2, 3], [6, 2], [6, 3]],
+    cracks: [],
+  },
+  {
+    id: 'a1_c5', name: 'Corner Bamboo Den', act: 1, tier: 'combat', turnLimit: 10, bossId: null,
+    black: [[1, 6, 'eye_weaver', false], [1, 7, 'eye_weaver', false], [2, 7, 'eye_weaver', false], [5, 2, 'hunter', false], [6, 2, 'hunter', false]],
+    white: [[0, 6], [2, 6], [3, 7], [5, 1], [6, 3]],
+    cracks: [],
+  },
+  {
     id: 'a1_elite', name: 'The Twin Snakes', act: 1, tier: 'elite', turnLimit: 10, bossId: null,
     black: [[2, 2, 'hunter', false], [2, 3, 'hunter', false], [3, 3, 'hunter', false], [6, 6, 'crawler', false], [6, 5, 'crawler', false], [5, 5, 'crawler', false], [5, 6, 'crawler', false]],
     white: [[4, 3], [4, 5], [3, 2], [2, 4], [6, 4], [1, 2], [7, 6]],
@@ -350,6 +515,18 @@ export const ENCOUNTERS = [
     cracks: [[4, 4]],
   },
   {
+    id: 'a2_c4', name: 'Crystal Ladder Rift', act: 2, tier: 'combat', turnLimit: 10, bossId: null,
+    black: [[2, 2, 'splitter', false], [3, 2, 'splitter', false], [3, 3, 'hunter', false], [6, 6, 'eye_weaver', false], [7, 5, 'eye_weaver', false], [7, 6, 'eye_weaver', false]],
+    white: [[1, 2], [2, 3], [4, 2], [5, 6], [6, 5]],
+    cracks: [[4, 5], [5, 4]],
+  },
+  {
+    id: 'a2_c5', name: 'Prism Pincer', act: 2, tier: 'combat', turnLimit: 10, bossId: null,
+    black: [[1, 3, 'hunter', false], [1, 4, 'hunter', false], [2, 5, 'ko_phantom', false], [3, 5, 'ko_phantom', false], [6, 2, 'splitter', false], [6, 3, 'splitter', false]],
+    white: [[2, 3], [2, 4], [4, 5], [5, 2], [7, 3]],
+    cracks: [[4, 4], [4, 2]],
+  },
+  {
     id: 'a2_elite', name: 'Four-Corner Ambush', act: 2, tier: 'elite', turnLimit: 11, bossId: null,
     black: [[2, 2, 'hunter', false], [2, 3, 'hunter', false], [2, 6, 'hunter', false], [3, 6, 'hunter', false], [6, 2, 'hunter', false], [7, 2, 'hunter', false], [6, 6, 'hunter', false], [6, 5, 'hunter', false]],
     white: [[3, 2], [2, 5], [5, 2], [5, 6], [1, 3], [7, 5], [3, 7], [7, 3]],
@@ -373,6 +550,18 @@ export const ENCOUNTERS = [
     black: [[0, 1, 'eye_weaver', false], [1, 0, 'eye_weaver', false], [1, 1, 'eye_weaver', false], [1, 2, 'eye_weaver', false], [1, 3, 'eye_weaver', false], [5, 5, 'hunter', false], [5, 6, 'hunter', false], [6, 5, 'hunter', false]],
     white: [[4, 5]],
     cracks: [[4, 4], [7, 2]],
+  },
+  {
+    id: 'a3_c3', name: 'Abyssal Twin Gates', act: 3, tier: 'combat', turnLimit: 10, bossId: null,
+    black: [[1, 2, 'golem', false], [1, 3, 'golem', false], [2, 2, 'golem', false], [2, 4, 'golem', false], [6, 5, 'ko_phantom', false], [6, 6, 'ko_phantom', false], [7, 6, 'ko_phantom', false]],
+    white: [[3, 2], [3, 3], [5, 6]],
+    cracks: [[4, 3], [4, 5]],
+  },
+  {
+    id: 'a3_c4', name: 'Obsidian Crossfire', act: 3, tier: 'combat', turnLimit: 10, bossId: null,
+    black: [[1, 6, 'eye_weaver', false], [1, 7, 'eye_weaver', false], [2, 5, 'eye_weaver', false], [2, 7, 'eye_weaver', false], [5, 2, 'splitter', false], [5, 3, 'splitter', false], [6, 2, 'hunter', false]],
+    white: [[3, 6], [4, 2], [6, 3]],
+    cracks: [[4, 4], [3, 3]],
   },
   {
     id: 'a3_elite', name: 'The Ko Twins', act: 3, tier: 'elite', turnLimit: 10, bossId: null,
@@ -437,35 +626,67 @@ export const DAN_CHALLENGE_BLACK = {
   a1_c1: [[3, 3, 'crawler', false]],
   a1_c2: [[4, 5, 'hunter', false]],
   a1_c3: [[2, 1, 'eye_weaver', false]],
+  a1_c4: [[5, 5, 'crawler', false]],
+  a1_c5: [[2, 8, 'eye_weaver', false]],
   a1_elite: [[1, 3, 'hunter', false]],
   a1_boss: [[6, 3, 'hunter', false]],
   a2_c1: [[2, 3, 'splitter', false]],
   a2_c2: [[2, 3, 'ko_phantom', false]],
   a2_c3: [[6, 4, 'hunter', false]],
+  a2_c4: [[3, 4, 'hunter', false]],
+  a2_c5: [[2, 6, 'ko_phantom', false]],
   a2_elite: [[3, 3, 'hunter', false]],
   a2_boss: [[7, 5, 'hunter', false]],
   a3_c1: [[6, 4, 'splitter', false]],
   a3_c2: [[6, 6, 'hunter', false]],
+  a3_c3: [[1, 4, 'golem', false]],
+  a3_c4: [[6, 1, 'hunter', false]],
   a3_elite: [[2, 4, 'ko_phantom', false]],
   a3_boss: [[6, 3, 'hunter', false]],
 };
 
-export function buildBoardFromEncounter(enc, { challenge = false } = {}) {
+/**
+ * Deterministic 8-way Go dihedral symmetry transform (4 rotations x 2 reflections on 9x9 board).
+ * Go liberties, eyes, Ko, and all 9 Hoshi Star Points are 100% invariant under all 8 symmetries!
+ */
+export function transformCoordSymmetry(r, c, sym = 0) {
+  const s = ((sym % 8) + 8) % 8;
+  let nr = r;
+  let nc = c;
+  if (s & 4) nc = 8 - nc;
+  const rot = s & 3;
+  for (let i = 0; i < rot; i++) {
+    const t = nr;
+    nr = nc;
+    nc = 8 - t;
+  }
+  return [nr, nc];
+}
+
+export function buildBoardFromEncounter(enc, { challenge = false, symmetry = 0 } = {}) {
   const b = new GoBoard();
-  for (const [r, c] of enc.cracks) b.setCracked(r, c);
+  const sym = enc.tier === 'boss' ? 0 : (symmetry || 0);
+  const tr = (r, c) => (sym === 0 ? [r, c] : transformCoordSymmetry(r, c, sym));
+  for (const [r, c] of enc.cracks) {
+    const [nr, nc] = tr(r, c);
+    b.setCracked(nr, nc);
+  }
   for (const [r, c, archetype, crown] of enc.black) {
-    b.setStone(r, c, BLACK, { archetype, crown });
+    const [nr, nc] = tr(r, c);
+    b.setStone(nr, nc, BLACK, { archetype, crown });
   }
   if (challenge && DAN_CHALLENGE_BLACK[enc.id]) {
     for (const [r, c, archetype, crown] of DAN_CHALLENGE_BLACK[enc.id]) {
-      if (b.grid[r][c] === 0) b.setStone(r, c, BLACK, { archetype, crown });
+      const [nr, nc] = tr(r, c);
+      if (b.grid[nr][nc] === 0) b.setStone(nr, nc, BLACK, { archetype, crown });
     }
   }
   const whiteList = (challenge && enc.act <= 2 && enc.white.length >= 5)
     ? enc.white.slice(0, -1)
     : enc.white;
   for (const [r, c] of whiteList) {
-    if (b.grid[r][c] === 0) b.setStone(r, c, WHITE, {});
+    const [nr, nc] = tr(r, c);
+    if (b.grid[nr][nc] === 0) b.setStone(nr, nc, WHITE, {});
   }
   b.clearKo();
   return b;

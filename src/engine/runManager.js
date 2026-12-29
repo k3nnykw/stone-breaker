@@ -52,9 +52,16 @@ export function generateDungeonMap(seed = Date.now(), showcaseOrder = false) {
   ];
 
   const actCombats = {
-    1: ENCOUNTERS.filter(e => e.act === 1 && e.tier === 'combat').map(e => e.id),
-    2: ENCOUNTERS.filter(e => e.act === 2 && e.tier === 'combat').map(e => e.id),
-    3: ENCOUNTERS.filter(e => e.act === 3 && e.tier === 'combat').map(e => e.id),
+    1: shuffleWith(ENCOUNTERS.filter(e => e.act === 1 && e.tier === 'combat').map(e => e.id), rng),
+    2: shuffleWith(ENCOUNTERS.filter(e => e.act === 2 && e.tier === 'combat').map(e => e.id), rng),
+    3: shuffleWith(ENCOUNTERS.filter(e => e.act === 3 && e.tier === 'combat').map(e => e.id), rng),
+  };
+  const actCursor = { 1: 0, 2: 0, 3: 0 };
+  const pickActCombat = (act) => {
+    const pool = actCombats[act];
+    const id = pool[actCursor[act] % pool.length];
+    actCursor[act]++;
+    return id;
   };
   const actElite = { 1: 'a1_elite', 2: 'a2_elite', 3: 'a3_elite' };
   const actBoss = { 1: 'a1_boss', 2: 'a2_boss', 3: 'a3_boss' };
@@ -63,19 +70,16 @@ export function generateDungeonMap(seed = Date.now(), showcaseOrder = false) {
     const types = (spec.permute && !showcaseOrder) ? shuffleWith(spec.types, rng) : spec.types.slice();
     return types.map((type, lane) => {
       let encounterId = null;
+      let symmetry = 0;
       if (type === 'combat') {
-        if (spec.floor === 1) encounterId = 'a1_c1';
-        else if (spec.act === 1) {
-          const list = actCombats[1].filter(id => id !== 'a1_c1');
-          encounterId = list[Math.floor(rng() * list.length)];
-        } else {
-          const list = actCombats[spec.act];
-          encounterId = list[Math.floor(rng() * list.length)];
-        }
+        encounterId = showcaseOrder && spec.floor === 1 ? 'a1_c1' : pickActCombat(spec.act);
+        symmetry = showcaseOrder ? 0 : Math.floor(rng() * 8);
       } else if (type === 'elite') {
         encounterId = actElite[spec.act];
+        symmetry = showcaseOrder ? 0 : Math.floor(rng() * 8);
       } else if (type === 'boss') {
         encounterId = actBoss[spec.act];
+        symmetry = 0;
       }
       return {
         id: `f${spec.floor}_l${lane}`,
@@ -85,6 +89,7 @@ export function generateDungeonMap(seed = Date.now(), showcaseOrder = false) {
         lanesOnFloor: types.length,
         type,
         encounterId,
+        symmetry,
         next: [],
         visited: false,
       };
@@ -172,7 +177,8 @@ export function createNewRun(bowlId = 'kaya', seed = Date.now(), difficulty = 's
   const bowl = BOWLS[bowlId] || BOWLS.kaya;
   const isDan = difficulty === 'dan';
   const maxHearts = isDan ? Math.max(3, bowl.maxHearts - 1) : bowl.maxHearts;
-  const deck = STARTER_DECK.map(cid => ({ cardId: cid, upgraded: false }));
+  const baseDeck = bowl.starterDeck || STARTER_DECK;
+  const deck = baseDeck.map(cid => ({ cardId: cid, upgraded: false }));
   for (const ec of bowl.extraCards) deck.push({ cardId: ec, upgraded: false });
 
   const charmPool = shuffleWith(Object.keys(CHARMS), rng);

@@ -67,8 +67,8 @@ export function renderBowlPicker(container, { selectedBowlId = 'kaya', difficult
     `).join('');
 
     const subText = isDan
-      ? 'Dan Challenge (10 kyu+): −1 Max ♥, extra enemy reinforcements on every floor, and fewer starting White stones.'
-      : 'Every Go Bowl twists your 12-floor descent. Switch to Dan Challenge below for a 10 kyu+ tactical test!';
+      ? 'Dan Challenge (10 kyu+): −1 Max ♥, extra enemy reinforcements, fewer starting White stones, and Black always plays Tenuki (never skips from Sente Denial)!'
+      : 'Every Go Bowl brings its own realm, weather, and signature starter deck! Switch to Dan Challenge below for a 10 kyu+ test.';
 
     container.innerHTML = `
       <div class="panel">

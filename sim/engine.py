@@ -871,16 +871,47 @@ def apply_sente_denial(intents: List[Intent], r: int, c: int) -> Dict:
     }
 
 
+def _find_fallback_liberty(board: GoBoard, grp: Group) -> Optional[Tuple[int, int]]:
+    legal_libs = [
+        p for p in sorted(grp.liberties)
+        if board.can_place(p[0], p[1], BLACK)[0] and not board.is_true_eye(p[0], p[1], grp.stones)
+    ]
+    if not legal_libs:
+        return None
+    cur_eyes = len(board.true_eyes_of_group(grp))
+    best_p: Optional[Tuple[int, int]] = None
+    best_score: Optional[Tuple[int, int, int]] = None
+    for p in legal_libs:
+        test = board.clone()
+        res = test.place_stone(p[0], p[1], BLACK)
+        if not res["ok"]:
+            continue
+        if res["captured"]:
+            continue
+        ng = test.group_at(p[0], p[1])
+        if ng is not None and len(test.true_eyes_of_group(ng)) > cur_eyes:
+            continue
+        nlibs = len(ng.liberties) if ng is not None else 0
+        dist_c = -(abs(p[0] - 4) + abs(p[1] - 4))
+        tup = (nlibs * 4, dist_c, -p[0] * 10 - p[1])
+        if best_score is None or tup > best_score:
+            best_score = tup
+            best_p = p
+    return best_p
+
+
 def resolve_enemy_intents(
     board: GoBoard,
     intents: List[Intent],
     martyr_active: bool = False,
     snapback_mirror_available: bool = False,
+    sente_stunned_group_id: Optional[int] = None,
+    prev_sente_stunned_stones: Optional[Set[Tuple[int, int]]] = None,
 ) -> Dict:
     """
     Canonical Phase 3 enemy intent resolution in strict Top-to-Bottom, Left-to-Right
-    target order (row, col). Checks group liveness across all surviving source_stones
-    rather than a single stone coordinate.
+    target order (row, col). Enforces 1-Sente-Stun/turn and 1-turn No-Back-to-Back
+    Stunlock (Tenuki Adaptation) matching goBoard.js 1:1.
     """
     # White's player phase has ended; expire any un-used White Ko restriction.
     board.clear_ko(WHITE)
@@ -891,33 +922,68 @@ def resolve_enemy_intents(
     white_captured_damage = 0
     mirror_available = snapback_mirror_available
     mirror_consumed = False
+    adapted_count = 0
+    stunlock_adapted_count = 0
+    adapted_groups: Set[int] = set()
+    next_sente_stunned_stones: Set[Tuple[int, int]] = set()
 
     ordered_intents = sorted(intents, key=lambda it: (it.row, it.col, it.group_id))
     for it in ordered_intents:
-        if it.denied:
-            skipped.append((it, "denied"))
-            continue
-
         sources = it.source_stones if it.source_stones else (it.source_stone,)
         live_stones = [pos for pos in sources if in_bounds(pos[0], pos[1]) and board.grid[pos[0]][pos[1]] == BLACK]
-        if not live_stones:
-            skipped.append((it, "group_captured"))
-            continue
 
-        # Ensure at least one surviving stone belongs to an un-stunned group
-        unstunned_live = None
+        target_row, target_col = it.row, it.col
+        is_adapted = False
         unstunned_group = None
-        for pos in live_stones:
-            grp = board.group_at(pos[0], pos[1])
-            if grp is not None and not any(board.meta.get(s, StoneMeta()).stunned_turns > 0 for s in grp.stones):
-                unstunned_live = pos
-                unstunned_group = grp
-                break
-        if unstunned_live is None or unstunned_group is None:
-            skipped.append((it, "stunned"))
-            continue
 
-        ok, reason = board.can_place(it.row, it.col, BLACK)
+        if it.denied:
+            if not live_stones:
+                skipped.append((it, "group_captured"))
+                continue
+            for pos in live_stones:
+                grp = board.group_at(pos[0], pos[1])
+                if grp is not None and not any(board.meta.get(s, StoneMeta()).stunned_turns > 0 for s in grp.stones):
+                    unstunned_group = grp
+                    break
+            if unstunned_group is None:
+                skipped.append((it, "stunned"))
+                continue
+
+            was_stunned_prev = bool(
+                prev_sente_stunned_stones and any(s in prev_sente_stunned_stones for s in unstunned_group.stones)
+            )
+            can_adapt = (
+                (was_stunned_prev or (sente_stunned_group_id is not None and it.group_id != sente_stunned_group_id))
+                and it.kind not in ("split", "guard")
+                and it.group_id not in adapted_groups
+            )
+            if can_adapt:
+                fb = _find_fallback_liberty(board, unstunned_group)
+                if fb is not None:
+                    target_row, target_col = fb
+                    is_adapted = True
+                    adapted_groups.add(it.group_id)
+                    if was_stunned_prev:
+                        stunlock_adapted_count += 1
+            if not is_adapted:
+                if not was_stunned_prev and it.kind not in ("split", "guard"):
+                    next_sente_stunned_stones.update(unstunned_group.stones)
+                skipped.append((it, "denied"))
+                continue
+        else:
+            if not live_stones:
+                skipped.append((it, "group_captured"))
+                continue
+            for pos in live_stones:
+                grp = board.group_at(pos[0], pos[1])
+                if grp is not None and not any(board.meta.get(s, StoneMeta()).stunned_turns > 0 for s in grp.stones):
+                    unstunned_group = grp
+                    break
+            if unstunned_group is None:
+                skipped.append((it, "stunned"))
+                continue
+
+        ok, reason = board.can_place(target_row, target_col, BLACK)
         if not ok:
             skipped.append((it, reason))
             continue
@@ -925,12 +991,15 @@ def resolve_enemy_intents(
         arch = it.archetype if it.archetype != "crawler" else unstunned_group.archetype
         if arch == "crown_core":
             arch = "boss_guard"
-        res = board.place_stone(it.row, it.col, BLACK, meta=StoneMeta(archetype=arch))
+        res = board.place_stone(target_row, target_col, BLACK, meta=StoneMeta(archetype=arch))
         if not res["ok"]:
             skipped.append((it, res["reason"]))
             continue
 
-        executed.append((it, res))
+        resolved_it = Intent(it.group_id, target_row, target_col, "spread", it.source_stone, False, it.source_stones, it.archetype) if is_adapted else it
+        if is_adapted:
+            adapted_count += 1
+        executed.append((resolved_it, res))
         for cr, cc, cm in res["captured"]:
             if cm.snapback and board.can_place(cr, cc, WHITE, allow_ko=True)[0]:
                 sres = board.place_stone(cr, cc, WHITE, allow_ko=True)
@@ -952,6 +1021,9 @@ def resolve_enemy_intents(
         "white_captured_damage": white_captured_damage,
         "snapback_recaptures": snapback_recaptures,
         "snapback_mirror_consumed": mirror_consumed,
+        "adapted_count": adapted_count,
+        "stunlock_adapted_count": stunlock_adapted_count,
+        "next_sente_stunned_stones": next_sente_stunned_stones,
     }
 
 

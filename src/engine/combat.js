@@ -20,15 +20,16 @@ function shuffle(arr, rng = Math.random) {
 }
 
 export class CombatState {
-  constructor(encounter, runState, { customBoard = null, scriptedHand = null, rng = Math.random } = {}) {
+  constructor(encounter, runState, { customBoard = null, scriptedHand = null, rng = Math.random, symmetry = 0 } = {}) {
     this.encounter = encounter;
     this.bowl = BOWLS[runState.bowlId];
     this.charms = new Set(runState.charms);
     this.rng = rng;
+    this.pureTenuki = runState?.difficulty === 'dan';
 
     this.board = customBoard
       ? customBoard.clone()
-      : buildBoardFromEncounter(encounter, { challenge: runState?.difficulty === 'dan' });
+      : buildBoardFromEncounter(encounter, { challenge: runState?.difficulty === 'dan', symmetry });
     this.hearts = runState.hearts;
     this.maxHearts = runState.maxHearts;
     this.goldEarned = 0;
@@ -87,6 +88,7 @@ export class CombatState {
     this.cornerHealUsed = false;
     this.bambooHealUsed = false;
     this.hoshiUsed = new Set();
+    this.prevSenteStunnedStones = new Set();
     this.observedTigersJaws = new Set(this.board.getTigersMouthJaws().map(j => keyOf(j.r, j.c)));
     this.observedBambooJoints = new Set(this.board.getBambooJoints());
     this.undoUsed = false;
@@ -194,6 +196,7 @@ export class CombatState {
       },
       thunderClapSparks: new Set(this.thunderClapSparks),
       hoshiUsed: new Set(this.hoshiUsed),
+      prevSenteStunnedStones: new Set(this.prevSenteStunnedStones),
       observedTigersJaws: new Set(this.observedTigersJaws),
       observedBambooJoints: new Set(this.observedBambooJoints),
       ladderWatches: this.ladderWatches.map(w => ({ stones: new Set(w.stones), remaining: w.remaining })),
@@ -223,6 +226,7 @@ export class CombatState {
     Object.assign(this, s.flags);
     this.thunderClapSparks = new Set(s.thunderClapSparks);
     this.hoshiUsed = new Set(s.hoshiUsed);
+    this.prevSenteStunnedStones = new Set(s.prevSenteStunnedStones || []);
     this.observedTigersJaws = new Set(s.observedTigersJaws);
     this.observedBambooJoints = new Set(s.observedBambooJoints);
     this.ladderWatches = s.ladderWatches.map(w => ({ stones: new Set(w.stones), remaining: w.remaining }));
@@ -557,7 +561,7 @@ export class CombatState {
       } else if (targetPos && eyeKeys.has(keyOf(targetPos[0], targetPos[1])) &&
         (cid === 'bomb_stone' || cid === 'warikomi_wedge' || cid === 'liberty_drain')) {
         cost = Math.max(0, cost - 1);
-      } else if (!targetPos && cid === 'bomb_stone' && blackGroups.some(bg => this.board.isLivingTwoEye(bg))) {
+      } else if (!targetPos && cid === 'bomb_stone' && eyeKeys.size > 0) {
         cost = Math.max(0, cost - 1);
       } else if (!targetPos && eyeKeys.size > 0 && (cid === 'warikomi_wedge' || cid === 'liberty_drain')) {
         for (const ek of eyeKeys) {
@@ -604,13 +608,17 @@ export class CombatState {
 
     this.emit('place_white', { r, c, isBomb, anchorTurns, surge });
 
-    // Sente Denial check! (1st denied group per turn is fully stunned; 2nd+ blocked groups adapt!)
+    // Sente Denial check! (1st eligible denied group per turn is stunned; immune/2nd+ groups adapt!)
     const sente = applySenteDenial(this.intents, r, c);
     if (sente.denied) {
       this.senteThisTurn = true;
       this.senteDenialsTotal += sente.deniedCount;
       if (this.senteStunnedGroupId === null && sente.deniedIntents?.length) {
-        this.senteStunnedGroupId = sente.deniedIntents[0].groupId;
+        const eligible = sente.deniedIntents.find(it => {
+          const srcs = it.sourceStones?.length ? it.sourceStones : [it.sourceStone];
+          return !srcs.some(([sr, sc]) => this.prevSenteStunnedStones.has(keyOf(sr, sc)));
+        });
+        if (eligible) this.senteStunnedGroupId = eligible.groupId;
       }
       this.emit('sente', { r, c, count: sente.deniedCount });
       if (this.charms.has('sente_feather') && !this.senteFeatherUsed) {
@@ -1348,10 +1356,17 @@ export class CombatState {
     const enemyRes = resolveEnemyIntents(this.board, this.intents, {
       martyrActive: this.martyrActive,
       snapbackMirrorAvailable: this.charms.has('snapback_mirror') && !this.snapbackMirrorUsed,
-      senteStunnedGroupId: this.senteStunnedGroupId,
+      senteStunnedGroupId: this.pureTenuki ? -999 : this.senteStunnedGroupId,
+      prevSenteStunnedStones: this.pureTenuki ? null : this.prevSenteStunnedStones,
     });
+    this.prevSenteStunnedStones = this.pureTenuki ? new Set() : (enemyRes.nextSenteStunnedStones || new Set());
     if (enemyRes.adaptedCount > 0) {
-      this.emit('toast', { text: 'BLACK ADAPTS! (1 SENTE STUN / TURN)', color: '#ffb870', dur: 2200, banner: true });
+      const adaptMsg = this.pureTenuki
+        ? 'DAN CHALLENGE · BLACK PLAYS TENUKI!'
+        : (enemyRes.stunlockAdaptedCount > 0
+          ? 'BLACK ADAPTS! (NO STUNLOCK · PLAYS TENUKI)'
+          : 'BLACK ADAPTS! (1 SENTE STUN / TURN)');
+      this.emit('toast', { text: adaptMsg, color: '#ffb870', dur: 2200, banner: true });
     }
 
     // Clear feedback banner whenever Black cannot place any stone during Enemy Phase

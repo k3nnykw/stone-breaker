@@ -389,9 +389,9 @@ export class GameRenderer {
     return this.geom;
   }
 
-  renderAmbientScreen(scene, biome, timeMs) {
+  renderAmbientScreen(scene, biome, timeMs, bowlId = null) {
     this._setGpuDisplay('none');
-    this.canvas2d.renderAmbientOnly(scene, biome, timeMs);
+    this.canvas2d.renderAmbientOnly(scene, biome, timeMs, bowlId);
   }
 
   render(state, particles, timeMs) {

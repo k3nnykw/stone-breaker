@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stone-breaker-v11';
+const CACHE_NAME = 'stone-breaker-v12';
 
 const CORE_ASSETS = [
   './',
@@ -30,13 +30,18 @@ const CORE_ASSETS = [
 ];
 
 const ART_ASSETS = [
-  // 10 Backdrops
+  // 15 Backdrops (incl. bespoke Bowl Sanctuaries & Event Sanctum)
   './assets/bg/title_hero.webp',
   './assets/bg/map_3acts.webp',
   './assets/bg/bowl_sanctuary.webp',
   './assets/bg/act1_moss.webp',
   './assets/bg/act2_crystal.webp',
   './assets/bg/act3_obsidian.webp',
+  './assets/bg/bowl_fog_glass.webp',
+  './assets/bg/bowl_jade.webp',
+  './assets/bg/bowl_obsidian.webp',
+  './assets/bg/bowl_porcelain.webp',
+  './assets/bg/event_sanctum.webp',
   './assets/bg/merchant_shrine.webp',
   './assets/bg/meditation_shrine.webp',
   './assets/bg/victory_altar.webp',
