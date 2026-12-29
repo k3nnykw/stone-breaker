@@ -26,7 +26,9 @@ export class CombatState {
     this.charms = new Set(runState.charms);
     this.rng = rng;
 
-    this.board = customBoard ? customBoard.clone() : buildBoardFromEncounter(encounter);
+    this.board = customBoard
+      ? customBoard.clone()
+      : buildBoardFromEncounter(encounter, { challenge: runState?.difficulty === 'dan' });
     this.hearts = runState.hearts;
     this.maxHearts = runState.maxHearts;
     this.goldEarned = 0;

@@ -58,8 +58,8 @@ const TUTORIAL_STEPS = [
     kind: 'place',
     spotlights: [parseCoord('C5')],
     autoEndTurnAfter: true,
-    prompt: "Red runes show Black's next strike! Play C5 to steal SENTE and cancel its attack.",
-    nudge: 'Play directly on the crimson rune at C5 to cancel the Stone Hunter!',
+    prompt: "Each red rune is where a Black group will play next. Play C5 (Sente Denial) to cancel that group's move this turn!",
+    nudge: 'Play directly on the crimson rune at C5 so that Black group skips its turn!',
     buildCombat() {
       const board = buildBoardFromCoords(
         [
@@ -81,7 +81,7 @@ const TUTORIAL_STEPS = [
     kind: 'place',
     keepBoard: true,
     spotlights: [parseCoord('I9')],
-    prompt: 'Nice! Now capture the cornered Crawler (I8–I7) at I9 to finish!',
+    prompt: 'Blocked! The left group skipped its turn while the unblocked Crawler moved to I7. Tap I9 to capture it!',
     nudge: 'Tap the glowing top-right corner I9 to capture the trapped Crawler!',
   },
   {

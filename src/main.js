@@ -446,10 +446,13 @@ function refreshUI() {
     hideCombatChrome();
     renderBowlPicker(showOverlay(true), {
       selectedBowlId: app.selectedBowlId || 'kaya',
+      difficulty: app.selectedDifficulty || 'standard',
       onSelect: (id) => { app.selectedBowlId = id; },
-      onStart: (bowlId) => {
+      onDifficultyChange: (d) => { app.selectedDifficulty = d; },
+      onStart: (bowlId, difficulty = 'standard') => {
         app.selectedBowlId = bowlId;
-        app.run = createNewRun(bowlId);
+        app.selectedDifficulty = difficulty;
+        app.run = createNewRun(bowlId, Date.now(), difficulty);
         app.activeNodeId = null;
         app.activeDraft = null;
         app.meta.runsPlayed++;
@@ -1750,11 +1753,12 @@ async function boot() {
     getRenderState: buildRenderState,
     startTutorial,
     openBowlPicker,
-    startRunWithBowl(bowlId, seed = 42) {
+    startRunWithBowl(bowlId, seed = 42, difficulty = 'standard') {
       app.activeModal = null;
       app.activePicker = null;
       app.shrineMeditated = false;
-      app.run = createNewRun(bowlId, seed);
+      app.selectedDifficulty = difficulty;
+      app.run = createNewRun(bowlId, seed, difficulty);
       app.activeNodeId = null;
       app.activeDraft = null;
       openMap();

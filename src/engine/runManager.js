@@ -167,9 +167,11 @@ export function saveRunState(run) {
   } catch {}
 }
 
-export function createNewRun(bowlId = 'kaya', seed = Date.now()) {
+export function createNewRun(bowlId = 'kaya', seed = Date.now(), difficulty = 'standard') {
   const rng = createRng(seed);
   const bowl = BOWLS[bowlId] || BOWLS.kaya;
+  const isDan = difficulty === 'dan';
+  const maxHearts = isDan ? Math.max(3, bowl.maxHearts - 1) : bowl.maxHearts;
   const deck = STARTER_DECK.map(cid => ({ cardId: cid, upgraded: false }));
   for (const ec of bowl.extraCards) deck.push({ cardId: ec, upgraded: false });
 
@@ -181,9 +183,10 @@ export function createNewRun(bowlId = 'kaya', seed = Date.now()) {
 
   return {
     seed,
+    difficulty: isDan ? 'dan' : 'standard',
     bowlId: bowl.id,
-    hearts: bowl.maxHearts,
-    maxHearts: bowl.maxHearts,
+    hearts: maxHearts,
+    maxHearts,
     gold: bowl.startGold,
     deck,
     charms,

@@ -100,8 +100,9 @@ export function renderCombatHUD({
   portraitStrip.classList.toggle('hidden', !isPortrait);
 
   const bowl = BOWLS[run.bowlId] || BOWLS.kaya;
+  const danSuffix = run.difficulty === 'dan' ? ' · DAN' : '';
   const railBowlEl = document.getElementById('rail-bowl');
-  railBowlEl.innerHTML = `<img class="rail-bowl-img" src="./assets/bowls/${bowl.id}.webp" alt="${bowl.name}" draggable="false" /><span>${bowl.name}</span>`;
+  railBowlEl.innerHTML = `<img class="rail-bowl-img" src="./assets/bowls/${bowl.id}.webp" alt="${bowl.name}" draggable="false" /><span>${bowl.name}${danSuffix}</span>`;
   document.getElementById('free-stone-val').textContent = String(combat.freeStones);
   document.getElementById('energy-val').textContent = `${combat.energy}/${combat.maxEnergy}`;
 

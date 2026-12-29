@@ -299,34 +299,34 @@ export const CHARMS = {
 };
 
 export const ENCOUNTERS = [
-  // ACT I: MOSSY COURTYARD
+  // ACT I: MOSSY COURTYARD (Monte Carlo–calibrated crisp Go tactical curve!)
   {
-    id: 'a1_c1', name: 'Courtyard Crawlers', act: 1, tier: 'combat', turnLimit: 12, bossId: null,
-    black: [[2, 2, 'crawler', false], [2, 3, 'crawler', false], [6, 6, 'crawler', false]],
-    white: [[1, 2], [1, 3], [2, 1], [3, 2], [5, 6], [6, 5], [7, 6]],
+    id: 'a1_c1', name: 'Courtyard Crawlers', act: 1, tier: 'combat', turnLimit: 11, bossId: null,
+    black: [[2, 2, 'crawler', false], [2, 3, 'crawler', false], [6, 5, 'crawler', false], [6, 6, 'crawler', false]],
+    white: [[1, 2], [1, 3], [2, 1], [5, 6], [7, 6]],
     cracks: [],
   },
   {
-    id: 'a1_c2', name: 'Moss Ambush', act: 1, tier: 'combat', turnLimit: 12, bossId: null,
-    black: [[3, 4, 'hunter', false], [4, 4, 'hunter', false], [6, 2, 'crawler', false], [6, 3, 'crawler', false]],
+    id: 'a1_c2', name: 'Moss Ambush', act: 1, tier: 'combat', turnLimit: 11, bossId: null,
+    black: [[3, 4, 'hunter', false], [4, 4, 'hunter', false], [6, 2, 'crawler', false], [6, 3, 'crawler', false], [5, 3, 'crawler', false]],
     white: [[2, 4], [3, 3], [4, 3], [5, 2], [6, 1]],
     cracks: [],
   },
   {
     id: 'a1_c3', name: 'First Eye-Weaver', act: 1, tier: 'combat', turnLimit: 10, bossId: null,
-    black: [[0, 2, 'eye_weaver', false], [0, 3, 'eye_weaver', false], [1, 1, 'eye_weaver', false], [1, 3, 'eye_weaver', false], [6, 5, 'crawler', false]],
-    white: [[2, 2], [2, 3], [5, 5]],
+    black: [[0, 2, 'eye_weaver', false], [0, 3, 'eye_weaver', false], [1, 1, 'eye_weaver', false], [1, 3, 'eye_weaver', false], [6, 5, 'crawler', false], [6, 6, 'crawler', false]],
+    white: [[2, 2], [2, 3], [5, 5], [7, 6]],
     cracks: [],
   },
   {
     id: 'a1_elite', name: 'The Twin Snakes', act: 1, tier: 'elite', turnLimit: 10, bossId: null,
-    black: [[2, 2, 'crawler', false], [2, 3, 'crawler', false], [3, 3, 'crawler', false], [6, 6, 'crawler', false], [6, 5, 'crawler', false], [5, 5, 'crawler', false]],
-    white: [[4, 3], [4, 5], [3, 2], [5, 6], [2, 4], [6, 4], [1, 2], [7, 6]],
+    black: [[2, 2, 'hunter', false], [2, 3, 'hunter', false], [3, 3, 'hunter', false], [6, 6, 'crawler', false], [6, 5, 'crawler', false], [5, 5, 'crawler', false], [5, 6, 'crawler', false]],
+    white: [[4, 3], [4, 5], [3, 2], [2, 4], [6, 4], [1, 2], [7, 6]],
     cracks: [],
   },
   {
     id: 'a1_boss', name: 'The Mossy Serpent', act: 1, tier: 'boss', turnLimit: 10, bossId: 'mossy_serpent',
-    black: [[2, 1, 'boss_guard', false], [2, 2, 'boss_guard', false], [2, 3, 'boss_guard', false], [2, 4, 'crown_core', true], [2, 5, 'boss_guard', false], [3, 5, 'boss_guard', false], [3, 6, 'boss_guard', false]],
+    black: [[2, 1, 'boss_guard', false], [2, 2, 'boss_guard', false], [2, 3, 'boss_guard', false], [2, 4, 'crown_core', true], [2, 5, 'boss_guard', false], [3, 5, 'boss_guard', false], [3, 6, 'boss_guard', false], [6, 2, 'crawler', false]],
     white: [[1, 3], [1, 4], [1, 5], [2, 0], [3, 1], [3, 3], [3, 4]],
     cracks: [],
   },
@@ -432,13 +432,39 @@ export const MYSTERY_EVENTS = [
   },
 ];
 
-export function buildBoardFromEncounter(enc) {
+// Dan Challenge (10-kyu+ Ascension) curated Black reinforcements (zero coordinate collisions)
+export const DAN_CHALLENGE_BLACK = {
+  a1_c1: [[3, 3, 'crawler', false]],
+  a1_c2: [[4, 5, 'hunter', false]],
+  a1_c3: [[2, 1, 'eye_weaver', false]],
+  a1_elite: [[1, 3, 'hunter', false]],
+  a1_boss: [[6, 3, 'hunter', false]],
+  a2_c1: [[2, 3, 'splitter', false]],
+  a2_c2: [[2, 3, 'ko_phantom', false]],
+  a2_c3: [[6, 4, 'hunter', false]],
+  a2_elite: [[3, 3, 'hunter', false]],
+  a2_boss: [[7, 5, 'hunter', false]],
+  a3_c1: [[6, 4, 'splitter', false]],
+  a3_c2: [[6, 6, 'hunter', false]],
+  a3_elite: [[2, 4, 'ko_phantom', false]],
+  a3_boss: [[6, 3, 'hunter', false]],
+};
+
+export function buildBoardFromEncounter(enc, { challenge = false } = {}) {
   const b = new GoBoard();
   for (const [r, c] of enc.cracks) b.setCracked(r, c);
   for (const [r, c, archetype, crown] of enc.black) {
     b.setStone(r, c, BLACK, { archetype, crown });
   }
-  for (const [r, c] of enc.white) {
+  if (challenge && DAN_CHALLENGE_BLACK[enc.id]) {
+    for (const [r, c, archetype, crown] of DAN_CHALLENGE_BLACK[enc.id]) {
+      if (b.grid[r][c] === 0) b.setStone(r, c, BLACK, { archetype, crown });
+    }
+  }
+  const whiteList = (challenge && enc.act <= 2 && enc.white.length >= 5)
+    ? enc.white.slice(0, -1)
+    : enc.white;
+  for (const [r, c] of whiteList) {
     if (b.grid[r][c] === 0) b.setStone(r, c, WHITE, {});
   }
   b.clearKo();

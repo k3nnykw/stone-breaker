@@ -50,9 +50,11 @@ export function renderTitleScreen(container, { meta, savedRun, onTutorial, onCon
   container.querySelector('#btn-continue')?.addEventListener('click', onContinue);
 }
 
-export function renderBowlPicker(container, { selectedBowlId = 'kaya', onSelect, onStart, onBack }) {
+export function renderBowlPicker(container, { selectedBowlId = 'kaya', difficulty = 'standard', onSelect, onDifficultyChange, onStart, onBack }) {
   let active = selectedBowlId;
+  let diff = difficulty === 'dan' ? 'dan' : 'standard';
   const draw = () => {
+    const isDan = diff === 'dan';
     const cardsHtml = Object.values(BOWLS).map(b => `
       <div class="bowl-card ${b.id === active ? 'selected' : ''}" data-bowl="${b.id}">
         <div class="bowl-art-frame" style="--bowl-accent:${b.accent};">
@@ -64,13 +66,18 @@ export function renderBowlPicker(container, { selectedBowlId = 'kaya', onSelect,
       </div>
     `).join('');
 
+    const subText = isDan
+      ? 'Dan Challenge (10 kyu+): −1 Max ♥, extra enemy reinforcements on every floor, and fewer starting White stones.'
+      : 'Every Go Bowl twists your 12-floor descent. Switch to Dan Challenge below for a 10 kyu+ tactical test!';
+
     container.innerHTML = `
       <div class="panel">
         <h2 class="panel-title">CHOOSE YOUR ENCHANTED GO BOWL</h2>
-        <p class="panel-sub">Every Go Bowl twists the rules of your 12-floor descent. Start with Kaya Wood Bowl for a balanced run!</p>
+        <p class="panel-sub">${subText}</p>
         <div class="bowls-grid">${cardsHtml}</div>
         <div class="cta-row">
           <button id="btn-bowl-back" class="btn">BACK</button>
+          <button id="btn-bowl-diff" class="btn ${isDan ? 'danger' : 'cyan'}" title="Toggle Standard vs Dan Challenge (10 kyu+)">${isDan ? 'DAN CHALLENGE (10 KYU+)' : 'MODE: STANDARD'}</button>
           <button id="btn-bowl-start" class="btn primary">BEGIN RUN · ${BOWLS[active].name.toUpperCase()}</button>
         </div>
       </div>
@@ -83,7 +90,12 @@ export function renderBowlPicker(container, { selectedBowlId = 'kaya', onSelect,
       });
     });
     container.querySelector('#btn-bowl-back').onclick = onBack;
-    container.querySelector('#btn-bowl-start').onclick = () => onStart(active);
+    container.querySelector('#btn-bowl-diff').onclick = () => {
+      diff = diff === 'dan' ? 'standard' : 'dan';
+      if (onDifficultyChange) onDifficultyChange(diff);
+      draw();
+    };
+    container.querySelector('#btn-bowl-start').onclick = () => onStart(active, diff);
   };
   draw();
 }

@@ -128,16 +128,16 @@ class EncounterDef:
 
 
 ENCOUNTERS: List[EncounterDef] = [
-    # --- ACT I: MOSSY COURTYARD (Clean 9x9, 0 cracks — welcoming Act I onboarding curve!) ---
+    # --- ACT I: MOSSY COURTYARD (Clean 9x9, 0 cracks — Monte Carlo calibrated Go curve!) ---
     EncounterDef(
-        "a1_c1", "Courtyard Crawlers", 1, "combat", 12, None,
-        [(2, 2, "crawler", False), (2, 3, "crawler", False), (6, 6, "crawler", False)],
-        [(1, 2), (1, 3), (2, 1), (3, 2), (5, 6), (6, 5), (7, 6)],
+        "a1_c1", "Courtyard Crawlers", 1, "combat", 11, None,
+        [(2, 2, "crawler", False), (2, 3, "crawler", False), (6, 5, "crawler", False), (6, 6, "crawler", False)],
+        [(1, 2), (1, 3), (2, 1), (5, 6), (7, 6)],
         [],
     ),
     EncounterDef(
-        "a1_c2", "Moss Ambush", 1, "combat", 12, None,
-        [(3, 4, "hunter", False), (4, 4, "hunter", False), (6, 2, "crawler", False), (6, 3, "crawler", False)],
+        "a1_c2", "Moss Ambush", 1, "combat", 11, None,
+        [(3, 4, "hunter", False), (4, 4, "hunter", False), (6, 2, "crawler", False), (6, 3, "crawler", False), (5, 3, "crawler", False)],
         [(2, 4), (3, 3), (4, 3), (5, 2), (6, 1)],
         [],
     ),
@@ -147,27 +147,28 @@ ENCOUNTERS: List[EncounterDef] = [
             # Introductory Eye-Weaver (builds 1st eye -> threatens 2nd eye if ignored)
             (0, 2, "eye_weaver", False), (0, 3, "eye_weaver", False),
             (1, 1, "eye_weaver", False), (1, 3, "eye_weaver", False),
-            (6, 5, "crawler", False),
+            (6, 5, "crawler", False), (6, 6, "crawler", False),
         ],
-        [(2, 2), (2, 3), (5, 5)],
+        [(2, 2), (2, 3), (5, 5), (7, 6)],
         [],
     ),
     EncounterDef(
         "a1_elite", "The Twin Snakes", 1, "elite", 10, None,
         [
-            (2, 2, "crawler", False), (2, 3, "crawler", False), (3, 3, "crawler", False),
-            (6, 6, "crawler", False), (6, 5, "crawler", False), (5, 5, "crawler", False),
+            (2, 2, "hunter", False), (2, 3, "hunter", False), (3, 3, "hunter", False),
+            (6, 6, "crawler", False), (6, 5, "crawler", False), (5, 5, "crawler", False), (5, 6, "crawler", False),
         ],
-        [(4, 3), (4, 5), (3, 2), (5, 6), (2, 4), (6, 4), (1, 2), (7, 6)],
+        [(4, 3), (4, 5), (3, 2), (2, 4), (6, 4), (1, 2), (7, 6)],
         [],
     ),
     EncounterDef(
         "a1_boss", "The Mossy Serpent", 1, "boss", 10, "mossy_serpent",
         [
-            # 7-stone winding dragon across top half, Crown Head at E7 (2, 4)
+            # 7-stone winding dragon across top half, Crown Head at E7 (2, 4) + south scout
             (2, 1, "boss_guard", False), (2, 2, "boss_guard", False), (2, 3, "boss_guard", False),
             (2, 4, "crown_core", True), (2, 5, "boss_guard", False),
             (3, 5, "boss_guard", False), (3, 6, "boss_guard", False),
+            (6, 2, "crawler", False),
         ],
         [(1, 3), (1, 4), (1, 5), (2, 0), (3, 1), (3, 3), (3, 4)],
         [],
@@ -282,13 +283,36 @@ ENCOUNTERS: List[EncounterDef] = [
 ]
 
 
-def build_board(enc: EncounterDef) -> GoBoard:
+DAN_CHALLENGE_BLACK = {
+    "a1_c1": [(3, 3, "crawler", False)],
+    "a1_c2": [(4, 5, "hunter", False)],
+    "a1_c3": [(2, 1, "eye_weaver", False)],
+    "a1_elite": [(1, 3, "hunter", False)],
+    "a1_boss": [(6, 3, "hunter", False)],
+    "a2_c1": [(2, 3, "splitter", False)],
+    "a2_c2": [(2, 3, "ko_phantom", False)],
+    "a2_c3": [(6, 4, "hunter", False)],
+    "a2_elite": [(3, 3, "hunter", False)],
+    "a2_boss": [(7, 5, "hunter", False)],
+    "a3_c1": [(6, 4, "splitter", False)],
+    "a3_c2": [(6, 6, "hunter", False)],
+    "a3_elite": [(2, 4, "ko_phantom", False)],
+    "a3_boss": [(6, 3, "hunter", False)],
+}
+
+
+def build_board(enc: EncounterDef, challenge: bool = False) -> GoBoard:
     b = GoBoard()
     for r, c in enc.cracks:
         b.grid[r][c] = CRACKED
     for r, c, arch, crown in enc.black_stones:
         b.set_stone(r, c, BLACK, StoneMeta(archetype=arch, crown=crown))
-    for r, c in enc.white_stones:
+    if challenge and enc.id in DAN_CHALLENGE_BLACK:
+        for r, c, arch, crown in DAN_CHALLENGE_BLACK[enc.id]:
+            if b.grid[r][c] == 0:
+                b.set_stone(r, c, BLACK, StoneMeta(archetype=arch, crown=crown))
+    white_list = enc.white_stones[:-1] if (challenge and enc.act <= 2 and len(enc.white_stones) >= 5) else enc.white_stones
+    for r, c in white_list:
         if b.grid[r][c] == 0:
             b.set_stone(r, c, WHITE, StoneMeta())
     return b
