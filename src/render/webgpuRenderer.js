@@ -3,7 +3,7 @@
  * composited with `Canvas2DRenderer.renderWebGPUOverlay()` for artisan details, chasms & VFX.
  * Features:
  * - Premultiplied alphaMode compositing over hand-painted cavern backdrops (a=0 outside slab+shadow)
- * - 112-byte 16-byte-aligned Uniforms + unconditional textureSampleLevel (strict WGSL uniform control flow, zero NaN)
+ * - 96-byte 16-byte-aligned Uniforms + unconditional textureSampleLevel (strict WGSL uniform control flow, zero NaN)
  * - Cached per-biome GPUBindGroups (zero per-frame allocations) with 1x1 fallback texture until WebP decode finishes
  * - Exact adaptive 22-degree pinhole projection (dMult = 2.4) + slack-clamped 3D stone apron
  * - Upgraded PBR alabaster White stones & obsidian ember-fissure Black / Crown Core stones
@@ -28,16 +28,16 @@ const BLACK_RIM_TINTS = {
 const STUNNED_RIM_TINT = [0.49, 0.83, 0.99];
 const DEFAULT_BLACK_RIM_TINT = [0.85, 0.33, 0.18];
 
-// Per-board harmonious outer chasm aura + Hoshi/trim colors (1:1 parity with Canvas2DRenderer & BOWL_THEMES!)
+// Per-board harmonious Hoshi/trim, procedural fallback slab & grid groove colors (1:1 parity with Canvas2DRenderer!)
 const BOARD_GPU_PALETTES = {
-  moss:       { glow: [0.84, 0.68, 0.36], trim: [0.92, 0.77, 0.42], slab: [0.48, 0.45, 0.38], line: [0.11, 0.10, 0.08] },
-  crystal:    { glow: [0.34, 0.88, 1.00], trim: [0.66, 0.95, 1.00], slab: [0.38, 0.44, 0.49], line: [0.08, 0.12, 0.16] },
-  obsidian:   { glow: [1.00, 0.42, 0.18], trim: [0.95, 0.72, 0.32], slab: [0.20, 0.18, 0.23], line: [0.06, 0.05, 0.08] },
-  jade:       { glow: [0.32, 0.88, 0.68], trim: [0.49, 0.98, 0.83], slab: [0.34, 0.46, 0.42], line: [0.07, 0.12, 0.10] },
-  porcelain:  { glow: [0.96, 0.80, 0.45], trim: [1.00, 0.85, 0.52], slab: [0.56, 0.53, 0.48], line: [0.14, 0.10, 0.09] },
-  twin_stone: { glow: [0.82, 0.88, 1.00], trim: [0.90, 0.93, 1.00], slab: [0.30, 0.33, 0.39], line: [0.07, 0.08, 0.11] },
-  golden:     { glow: [1.00, 0.82, 0.30], trim: [1.00, 0.89, 0.42], slab: [0.38, 0.30, 0.21], line: [0.10, 0.07, 0.04] },
-  slate:      { glow: [0.71, 0.57, 1.00], trim: [0.80, 0.70, 1.00], slab: [0.27, 0.27, 0.30], line: [0.07, 0.06, 0.09] },
+  moss:       { trim: [0.92, 0.77, 0.42], slab: [0.48, 0.45, 0.38], line: [0.11, 0.10, 0.08] },
+  crystal:    { trim: [0.66, 0.95, 1.00], slab: [0.38, 0.44, 0.49], line: [0.08, 0.12, 0.16] },
+  obsidian:   { trim: [0.95, 0.72, 0.32], slab: [0.20, 0.18, 0.23], line: [0.06, 0.05, 0.08] },
+  jade:       { trim: [0.49, 0.98, 0.83], slab: [0.34, 0.46, 0.42], line: [0.07, 0.12, 0.10] },
+  porcelain:  { trim: [1.00, 0.85, 0.52], slab: [0.56, 0.53, 0.48], line: [0.14, 0.10, 0.09] },
+  twin_stone: { trim: [0.90, 0.93, 1.00], slab: [0.30, 0.33, 0.39], line: [0.07, 0.08, 0.11] },
+  golden:     { trim: [1.00, 0.89, 0.42], slab: [0.38, 0.30, 0.21], line: [0.10, 0.07, 0.04] },
+  slate:      { trim: [0.80, 0.70, 1.00], slab: [0.27, 0.27, 0.30], line: [0.07, 0.06, 0.09] },
 };
 
 export const BOARD_WGSL = /* wgsl */ `
@@ -52,7 +52,6 @@ struct Uniforms {
   dMult: f32,
   pad0: f32,
   pad1: f32,
-  glowCol: vec4<f32>,
   trimCol: vec4<f32>,
   slabCol: vec4<f32>,
   lineCol: vec4<f32>,
@@ -121,26 +120,29 @@ fn noise(p: vec2<f32>) -> f32 {
   let slabUV = clamp(vec2<f32>(bx + 0.5, by + 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
   let texSlab = textureSampleLevel(boardTex, boardSampler, slabUV, 0.0).rgb;
 
-  let glowCol = u.glowCol.rgb;
   let trimCol = u.trimCol.rgb;
   let slabCol = u.slabCol.rgb;
   let rimCol  = slabCol * 0.62;
   let lineCol = u.lineCol.rgb;
 
-  let pulse = 0.82 + 0.18 * sin(u.time * 2.2);
   var col = vec3<f32>(0.0);
   var outA = 0.0;
 
-  // 1. Soft chasm drop shadow + subtle ambient biome rim aura outside the floating 3D slab
+  // 1. Soft trapezoid-conforming chasm drop shadow hugging the slanted 3D stone slab (ZERO upright rectangle!)
   if (u.boardSize > 1.0) {
-    let shDx = max(0.0, abs(px.x - u.boardCenter.x) - (halfBotW - 4.0));
-    let topY = u.boardCenter.y - 0.5 * k * ct * (d / max(0.001, d + 0.5 * safeBoardSize * st));
-    let shDy = max(0.0, max(topY + 14.0 - px.y, px.y - (botY + slabSkirt + 22.0)));
+    let sMin = d / max(0.001, d + 0.5 * safeBoardSize * st);
+    let topY = u.boardCenter.y - 0.5 * k * ct * sMin;
+    let halfTopW = 0.5 * k * sMin;
+    let shTopY = topY + 10.0;
+    let shBotY = botY + slabSkirt + 8.0;
+    let tY = clamp((px.y - shTopY) / max(1.0, shBotY - shTopY), 0.0, 1.0);
+    let halfWAtY = mix(halfTopW + 4.0, halfBotW + 10.0, tY);
+    let shDx = max(0.0, abs(px.x - u.boardCenter.x) - halfWAtY);
+    let shDy = max(0.0, max(shTopY - px.y, px.y - shBotY));
     let shDist = length(vec2<f32>(shDx, shDy));
-    let dropShadow = exp(-shDist * 0.048) * 0.72;
-    let rimGlow = exp(-shDist * 0.068) * 0.20 * pulse;
-    col = glowCol * (rimGlow / max(0.001, dropShadow + rimGlow));
-    outA = clamp(dropShadow + rimGlow * 0.45, 0.0, 0.78);
+    let dropShadow = exp(-shDist * 0.075) * 0.68;
+    col = vec3<f32>(0.0);
+    outA = clamp(dropShadow, 0.0, 0.68);
   }
 
   // 2. Top carved stone altar slab
@@ -411,7 +413,7 @@ export class WebGPURenderer {
     // Pre-allocated zero-GC TypedArrays
     this.maxInstances = 256;
     this.instStride = 12; // 48 bytes per StoneInst (16-byte aligned)
-    this.boardUniformArr = new Float32Array(28); // 112 bytes (16-byte aligned)
+    this.boardUniformArr = new Float32Array(24); // 96 bytes (16-byte aligned)
     this.screenUniformArr = new Float32Array(4); // 16 bytes
     this.instArr = new Float32Array(this.maxInstances * this.instStride);
 
@@ -502,7 +504,7 @@ export class WebGPURenderer {
       }
 
       this.boardUniformBuf = this.device.createBuffer({
-        size: 112,
+        size: 96,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
       this.boardSampler = this.device.createSampler({
@@ -608,7 +610,7 @@ export class WebGPURenderer {
       const pal = BOARD_GPU_PALETTES[boardTexKey] || BOARD_GPU_PALETTES.moss;
       const [sx, sy] = particles.getShakeOffset();
 
-      // Update Pass 1 uniforms (zero allocation, 112 bytes!)
+      // Update Pass 1 uniforms (zero allocation, 96 bytes!)
       const u = this.boardUniformArr;
       u[0] = this.cssW;
       u[1] = this.cssH;
@@ -622,10 +624,9 @@ export class WebGPURenderer {
       u[9] = geom.dMult || 1.78;
       u[10] = 0;
       u[11] = 0;
-      u[12] = pal.glow[0]; u[13] = pal.glow[1]; u[14] = pal.glow[2]; u[15] = 1;
-      u[16] = pal.trim[0]; u[17] = pal.trim[1]; u[18] = pal.trim[2]; u[19] = 1;
-      u[20] = pal.slab[0]; u[21] = pal.slab[1]; u[22] = pal.slab[2]; u[23] = 1;
-      u[24] = pal.line[0]; u[25] = pal.line[1]; u[26] = pal.line[2]; u[27] = 1;
+      u[12] = pal.trim[0]; u[13] = pal.trim[1]; u[14] = pal.trim[2]; u[15] = 1;
+      u[16] = pal.slab[0]; u[17] = pal.slab[1]; u[18] = pal.slab[2]; u[19] = 1;
+      u[20] = pal.line[0]; u[21] = pal.line[1]; u[22] = pal.line[2]; u[23] = 1;
       this.device.queue.writeBuffer(this.boardUniformBuf, 0, u);
 
       // Pack Pass 2 instances using cached visual summary (0 BFS/DFS per steady frame, zero allocations!)

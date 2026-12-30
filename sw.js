@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stone-breaker-v15';
+const CACHE_NAME = 'stone-breaker-v16';
 
 const CORE_ASSETS = [
   './',
