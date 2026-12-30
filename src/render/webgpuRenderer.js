@@ -3,7 +3,7 @@
  * composited with `Canvas2DRenderer.renderWebGPUOverlay()` for artisan details, chasms & VFX.
  * Features:
  * - Premultiplied alphaMode compositing over hand-painted cavern backdrops (a=0 outside slab+shadow)
- * - 48-byte 16-byte-aligned Uniforms + unconditional textureSampleLevel (strict WGSL uniform control flow, zero NaN)
+ * - 112-byte 16-byte-aligned Uniforms + unconditional textureSampleLevel (strict WGSL uniform control flow, zero NaN)
  * - Cached per-biome GPUBindGroups (zero per-frame allocations) with 1x1 fallback texture until WebP decode finishes
  * - Exact adaptive 22-degree pinhole projection (dMult = 2.4) + slack-clamped 3D stone apron
  * - Upgraded PBR alabaster White stones & obsidian ember-fissure Black / Crown Core stones
@@ -28,18 +28,34 @@ const BLACK_RIM_TINTS = {
 const STUNNED_RIM_TINT = [0.49, 0.83, 0.99];
 const DEFAULT_BLACK_RIM_TINT = [0.85, 0.33, 0.18];
 
+// Per-board harmonious outer chasm aura + Hoshi/trim colors (1:1 parity with Canvas2DRenderer & BOWL_THEMES!)
+const BOARD_GPU_PALETTES = {
+  moss:       { glow: [0.84, 0.68, 0.36], trim: [0.92, 0.77, 0.42], slab: [0.48, 0.45, 0.38], line: [0.11, 0.10, 0.08] },
+  crystal:    { glow: [0.34, 0.88, 1.00], trim: [0.66, 0.95, 1.00], slab: [0.38, 0.44, 0.49], line: [0.08, 0.12, 0.16] },
+  obsidian:   { glow: [1.00, 0.42, 0.18], trim: [0.95, 0.72, 0.32], slab: [0.20, 0.18, 0.23], line: [0.06, 0.05, 0.08] },
+  jade:       { glow: [0.32, 0.88, 0.68], trim: [0.49, 0.98, 0.83], slab: [0.34, 0.46, 0.42], line: [0.07, 0.12, 0.10] },
+  porcelain:  { glow: [0.96, 0.80, 0.45], trim: [1.00, 0.85, 0.52], slab: [0.56, 0.53, 0.48], line: [0.14, 0.10, 0.09] },
+  twin_stone: { glow: [0.82, 0.88, 1.00], trim: [0.90, 0.93, 1.00], slab: [0.30, 0.33, 0.39], line: [0.07, 0.08, 0.11] },
+  golden:     { glow: [1.00, 0.82, 0.30], trim: [1.00, 0.89, 0.42], slab: [0.38, 0.30, 0.21], line: [0.10, 0.07, 0.04] },
+  slate:      { glow: [0.71, 0.57, 1.00], trim: [0.80, 0.70, 1.00], slab: [0.27, 0.27, 0.30], line: [0.07, 0.06, 0.09] },
+};
+
 export const BOARD_WGSL = /* wgsl */ `
 struct Uniforms {
   res: vec2<f32>,
   time: f32,
-  biomeId: f32,
+  hasBoardTex: f32,
   boardCenter: vec2<f32>,
   boardSize: f32,
   thetaRad: f32,
   slabSkirtPx: f32,
-  hasBoardTex: f32,
   dMult: f32,
-  pad: f32,
+  pad0: f32,
+  pad1: f32,
+  glowCol: vec4<f32>,
+  trimCol: vec4<f32>,
+  slabCol: vec4<f32>,
+  lineCol: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var boardSampler: sampler;
@@ -87,10 +103,8 @@ fn noise(p: vec2<f32>) -> f32 {
   let sMax = d / max(0.001, d - 0.5 * safeBoardSize * st);
   let k = safeBoardSize / sMax;
   let slabSkirt = max(0.0, u.slabSkirtPx);
-  let safeSkirt = max(1.0, slabSkirt);
   let botY = u.boardCenter.y + 0.5 * k * ct * sMax;
   let halfBotW = 0.5 * u.boardSize;
-  let safeHalfBotW = max(1.0, halfBotW);
 
   // Analytical inverse pinhole homography (unconditional, zero-NaN guarded)
   let dx = px.x - u.boardCenter.x;
@@ -103,36 +117,15 @@ fn noise(p: vec2<f32>) -> f32 {
   let safeKS = max(0.001, k * s);
   let bx = dx / safeKS;
 
-  // Unconditional uniform-control-flow texture sampling (Tint/Metal compliant)
+  // Unconditional uniform-control-flow texture sampling (1 fetch/fragment; 3D pedestal unified in Canvas2D frame!)
   let slabUV = clamp(vec2<f32>(bx + 0.5, by + 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
-  let skT = clamp((px.y - botY) / safeSkirt, 0.0, 1.0);
-  let skirtUV = clamp(vec2<f32>((px.x - u.boardCenter.x) / (2.0 * safeHalfBotW) + 0.5, 0.94 + 0.055 * skT), vec2<f32>(0.0), vec2<f32>(1.0));
   let texSlab = textureSampleLevel(boardTex, boardSampler, slabUV, 0.0).rgb;
-  let texSkirt = textureSampleLevel(boardTex, boardSampler, skirtUV, 0.0).rgb;
 
-  // Biome accent colors
-  var glowCol = vec3<f32>(0.34, 0.92, 0.78);
-  var slabCol = vec3<f32>(0.48, 0.45, 0.38);
-  var rimCol  = vec3<f32>(0.29, 0.30, 0.25);
-  var rimSkirt = vec3<f32>(0.12, 0.13, 0.10);
-  var trimCol = vec3<f32>(0.84, 0.68, 0.38);
-  var lineCol = vec3<f32>(0.11, 0.10, 0.08);
-
-  if (u.biomeId > 0.5 && u.biomeId < 1.5) {
-    glowCol = vec3<f32>(0.22, 0.92, 1.0);
-    slabCol = vec3<f32>(0.38, 0.44, 0.49);
-    rimCol  = vec3<f32>(0.20, 0.26, 0.33);
-    rimSkirt = vec3<f32>(0.09, 0.12, 0.16);
-    trimCol = vec3<f32>(0.58, 0.88, 0.98);
-    lineCol = vec3<f32>(0.08, 0.12, 0.16);
-  } else if (u.biomeId >= 1.5) {
-    glowCol = vec3<f32>(1.0, 0.42, 0.18);
-    slabCol = vec3<f32>(0.20, 0.18, 0.23);
-    rimCol  = vec3<f32>(0.15, 0.12, 0.16);
-    rimSkirt = vec3<f32>(0.07, 0.05, 0.07);
-    trimCol = vec3<f32>(0.90, 0.66, 0.30);
-    lineCol = vec3<f32>(0.06, 0.05, 0.08);
-  }
+  let glowCol = u.glowCol.rgb;
+  let trimCol = u.trimCol.rgb;
+  let slabCol = u.slabCol.rgb;
+  let rimCol  = slabCol * 0.62;
+  let lineCol = u.lineCol.rgb;
 
   let pulse = 0.82 + 0.18 * sin(u.time * 2.2);
   var col = vec3<f32>(0.0);
@@ -151,10 +144,8 @@ fn noise(p: vec2<f32>) -> f32 {
   }
 
   // 2. Top carved stone altar slab
-  var onTopSlab = false;
   let m = max(abs(bx), abs(by));
   if (validDenom && m <= 0.5) {
-    onTopSlab = true;
     outA = 1.0;
     let n = noise(vec2<f32>(bx, by) * 32.0) * 0.06 + noise(vec2<f32>(bx, by) * 96.0) * 0.025;
 
@@ -166,13 +157,11 @@ fn noise(p: vec2<f32>) -> f32 {
         col = mix(col, trimCol, 0.52);
       }
     } else {
-      // Crisp procedural fallback while WebP decodes (~20ms)
+      // Crisp procedural fallback while WebP decodes (~20ms) — zero neon inner rectangle
       if (m > 0.456) {
         col = rimCol + vec3<f32>(n * 0.7);
         if (m > 0.492) {
           col = mix(col, trimCol, 0.85);
-        } else if (abs(m - 0.464) < 0.005) {
-          col = mix(col, glowCol, 0.72 * pulse);
         }
       } else {
         let vig = 1.0 - 0.30 * length(vec2<f32>(bx, by) * 1.5);
@@ -211,38 +200,8 @@ fn noise(p: vec2<f32>) -> f32 {
     }
   }
 
-  // 3. Sculpted 3D front stone apron/skirt (strictly gated on slabSkirt > 0.5)
-  if (!onTopSlab && slabSkirt > 0.5 && px.y >= botY && px.y <= botY + slabSkirt) {
-    let skHalfW = halfBotW - 5.0 * skT;
-    let skAbsX = abs(px.x - u.boardCenter.x);
-    if (skAbsX <= skHalfW) {
-      outA = 1.0;
-      let skN = noise(vec2<f32>(px.x * 0.055, px.y * 0.14)) * 0.055;
-      var baseSkirt = mix(rimCol * 0.92, rimSkirt, skT);
-      if (u.hasBoardTex > 0.5) {
-        let texChiseled = mix(rimCol * 0.82, texSkirt * 0.62, 0.36);
-        baseSkirt = mix(texChiseled, rimSkirt * 0.85, skT);
-      }
-      var skCol = baseSkirt + vec3<f32>(skN);
-      // Recessed under-lip shadow directly beneath the overhanging carved bezel
-      if (skT >= 0.09 && skT < 0.25) {
-        skCol *= 0.64;
-      }
-      // Carved masonry block joints + glowing under-bevel accent
-      let masonryJoint = abs(fract((px.x - u.boardCenter.x) / max(32.0, u.boardSize * 0.11)) - 0.5);
-      if (masonryJoint < 0.028) {
-        skCol *= 0.46;
-      }
-      if (skT < 0.09 || skT > 0.91 || abs(skAbsX - skHalfW) < 2.0) {
-        skCol = mix(skCol, trimCol, 0.78);
-      } else if (abs(skT - 0.56) < 0.06) {
-        skCol = mix(skCol, glowCol, 0.22 * pulse);
-      }
-      col = skCol;
-    }
-  }
-
   // Premultiplied alpha output for alphaMode: 'premultiplied'
+  // (3D carved temple pedestal & battered stone side flanks are unified in Canvas2D _drawArchitecturalBoardFrame.)
   return vec4<f32>(col * outA, outA);
 }
 `;
@@ -452,7 +411,7 @@ export class WebGPURenderer {
     // Pre-allocated zero-GC TypedArrays
     this.maxInstances = 256;
     this.instStride = 12; // 48 bytes per StoneInst (16-byte aligned)
-    this.boardUniformArr = new Float32Array(12); // 48 bytes
+    this.boardUniformArr = new Float32Array(28); // 112 bytes (16-byte aligned)
     this.screenUniformArr = new Float32Array(4); // 16 bytes
     this.instArr = new Float32Array(this.maxInstances * this.instStride);
 
@@ -543,7 +502,7 @@ export class WebGPURenderer {
       }
 
       this.boardUniformBuf = this.device.createBuffer({
-        size: 48,
+        size: 112,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
       this.boardSampler = this.device.createSampler({
@@ -646,25 +605,27 @@ export class WebGPURenderer {
     try {
       const t = timeMs / 1000;
       const boardTexKey = resolveBoardTextureKey(state.biome, state.bowlId);
-      const biomeId = (boardTexKey === 'crystal' || boardTexKey === 'twin_stone' || boardTexKey === 'slate')
-        ? 1
-        : (boardTexKey === 'obsidian' ? 2 : 0);
+      const pal = BOARD_GPU_PALETTES[boardTexKey] || BOARD_GPU_PALETTES.moss;
       const [sx, sy] = particles.getShakeOffset();
 
-      // Update Pass 1 uniforms (zero allocation!)
+      // Update Pass 1 uniforms (zero allocation, 112 bytes!)
       const u = this.boardUniformArr;
       u[0] = this.cssW;
       u[1] = this.cssH;
       u[2] = t;
-      u[3] = biomeId;
+      u[3] = this.biomeHasTex[boardTexKey] || 0;
       u[4] = geom.centerX + sx;
       u[5] = geom.centerY + sy;
       u[6] = geom.boardSize;
       u[7] = geom.thetaRad;
       u[8] = geom.slabSkirtPx || 0;
-      u[9] = this.biomeHasTex[boardTexKey] || 0;
-      u[10] = geom.dMult || 1.78;
+      u[9] = geom.dMult || 1.78;
+      u[10] = 0;
       u[11] = 0;
+      u[12] = pal.glow[0]; u[13] = pal.glow[1]; u[14] = pal.glow[2]; u[15] = 1;
+      u[16] = pal.trim[0]; u[17] = pal.trim[1]; u[18] = pal.trim[2]; u[19] = 1;
+      u[20] = pal.slab[0]; u[21] = pal.slab[1]; u[22] = pal.slab[2]; u[23] = 1;
+      u[24] = pal.line[0]; u[25] = pal.line[1]; u[26] = pal.line[2]; u[27] = 1;
       this.device.queue.writeBuffer(this.boardUniformBuf, 0, u);
 
       // Pack Pass 2 instances using cached visual summary (0 BFS/DFS per steady frame, zero allocations!)

@@ -1223,14 +1223,17 @@ html, body {
 .magic-card.unplayable::after {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: 9px;
+  inset: 3px;
+  border-radius: 7px;
   background: rgba(8, 12, 20, 0.44);
   pointer-events: none;
-  z-index: 6;
+  z-index: 5;
 }
 .magic-card.unplayable .card-art-img {
   opacity: 0.62;
+}
+.magic-card.unplayable .card-cost {
+  opacity: 0.68;
 }
 .magic-card.selected, .magic-card:hover {
   transform: translateY(-10px) rotate(0deg) scale(1.03);
@@ -1303,7 +1306,7 @@ html, body {
   display: flex; align-items: center; justify-content: center;
   text-shadow: 0 2px 5px rgba(0, 0, 0, 0.95);
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.85);
-  z-index: 5;
+  z-index: 6;
 }
 
 /* Bold Dark-Ink Serif Title Centered Inside the Warm Cream Arched Ribbon (14.8pt / 13.4pt .long-title!) */

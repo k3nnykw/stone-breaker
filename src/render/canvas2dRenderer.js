@@ -117,7 +117,6 @@ const BIOMES = {
     rimBot: '#2f3228',
     rimSkirt: '#1d1f18',
     trim: '#d2ac5e',
-    seam: '#48e6be',
     line: 'rgba(24, 21, 16, 0.84)',
     lineHi: 'rgba(235, 224, 188, 0.24)',
     hoshi: '#ebc56c',
@@ -133,7 +132,6 @@ const BIOMES = {
     rimBot: '#1f2836',
     rimSkirt: '#131924',
     trim: '#8dd8f2',
-    seam: '#3ceeff',
     line: 'rgba(14, 22, 32, 0.86)',
     lineHi: 'rgba(170, 230, 255, 0.24)',
     hoshi: '#80ecff',
@@ -149,7 +147,6 @@ const BIOMES = {
     rimBot: '#1a121b',
     rimSkirt: '#0f0910',
     trim: '#e4a74c',
-    seam: '#ff642e',
     line: 'rgba(8, 6, 12, 0.90)',
     lineHi: 'rgba(255, 162, 84, 0.20)',
     hoshi: '#f2b852',
@@ -157,6 +154,81 @@ const BIOMES = {
     crystal: '#ff7033',
     moteColors: ['#ff8838', '#ffd266', '#ff4626'],
     rayColor: 'rgba(255, 126, 56, 0.055)',
+  },
+  jade: {
+    slabCenter: '#5c786e',
+    slabEdge: '#3a4f48',
+    rimTop: '#2e403a',
+    rimBot: '#1b2723',
+    rimSkirt: '#0e1613',
+    trim: '#c4ab74',
+    line: 'rgba(18, 30, 26, 0.86)',
+    lineHi: 'rgba(180, 232, 210, 0.22)',
+    hoshi: '#7efad4',
+    glow: 'rgba(62, 240, 186, 0.28)',
+    crystal: '#72ffd6',
+    moteColors: ['#56f4c4', '#a8ffea', '#ffb0d8'],
+    rayColor: 'rgba(68, 240, 190, 0.072)',
+  },
+  porcelain: {
+    slabCenter: '#968e82',
+    slabEdge: '#6e665c',
+    rimTop: '#4a3230',
+    rimBot: '#2a1a1a',
+    rimSkirt: '#160d0e',
+    trim: '#e2c388',
+    line: 'rgba(36, 26, 22, 0.84)',
+    lineHi: 'rgba(252, 230, 178, 0.24)',
+    hoshi: '#ffd884',
+    glow: 'rgba(245, 204, 114, 0.26)',
+    crystal: '#ffb6c8',
+    moteColors: ['#ffb8cb', '#ffe296', '#ff8fb0'],
+    rayColor: 'rgba(255, 196, 168, 0.068)',
+  },
+  twin_stone: {
+    slabCenter: '#505766',
+    slabEdge: '#343a47',
+    rimTop: '#424754',
+    rimBot: '#262a34',
+    rimSkirt: '#13161d',
+    trim: '#d2d4dc',
+    line: 'rgba(18, 20, 28, 0.88)',
+    lineHi: 'rgba(216, 228, 255, 0.22)',
+    hoshi: '#e6eeff',
+    glow: 'rgba(212, 226, 255, 0.26)',
+    crystal: '#eef4ff',
+    moteColors: ['#f2f6ff', '#b8ceff', '#d4e2ff'],
+    rayColor: 'rgba(218, 230, 255, 0.068)',
+  },
+  golden: {
+    slabCenter: '#685239',
+    slabEdge: '#443321',
+    rimTop: '#4d3820',
+    rimBot: '#2c1e10',
+    rimSkirt: '#181007',
+    trim: '#e6be6c',
+    line: 'rgba(26, 18, 10, 0.88)',
+    lineHi: 'rgba(248, 214, 134, 0.22)',
+    hoshi: '#ffe26a',
+    glow: 'rgba(255, 210, 76, 0.30)',
+    crystal: '#ffe478',
+    moteColors: ['#ffe468', '#ffb830', '#fff2a8'],
+    rayColor: 'rgba(255, 214, 88, 0.082)',
+  },
+  slate: {
+    slabCenter: '#48484f',
+    slabEdge: '#2e2e34',
+    rimTop: '#38363d',
+    rimBot: '#201e24',
+    rimSkirt: '#111014',
+    trim: '#a8a29c',
+    line: 'rgba(16, 15, 22, 0.90)',
+    lineHi: 'rgba(202, 188, 236, 0.20)',
+    hoshi: '#cbb2ff',
+    glow: 'rgba(180, 146, 255, 0.28)',
+    crystal: '#d4beff',
+    moteColors: ['#c8a8ff', '#9278ff', '#e4d8ff'],
+    rayColor: 'rgba(168, 136, 255, 0.078)',
   },
 };
 
@@ -260,9 +332,11 @@ export class Canvas2DRenderer {
     ctx.restore();
   }
 
-  _resolveBiomeWithBowl(biomeKey, bowlId) {
-    const base = BIOMES[biomeKey] || BIOMES.moss;
-    const ov = bowlId && BOWL_THEMES[bowlId]?.boardOverrides;
+  _resolveBiomeWithBowl(biomeKey, bowlId, boardTexKey = biomeKey) {
+    const base = BIOMES[boardTexKey] || BIOMES[biomeKey] || BIOMES.moss;
+    // Kaya Wood Bowl follows Act progression in Acts 2/3 (Crystal/Obsidian) so it keeps Act Hoshi & crystal shimmer!
+    const useBowlOv = Boolean(bowlId && (bowlId !== 'kaya' || boardTexKey === 'moss'));
+    const ov = useBowlOv ? BOWL_THEMES[bowlId]?.boardOverrides : null;
     if (!ov) return base;
     return { ...base, ...ov };
   }
@@ -273,7 +347,7 @@ export class Canvas2DRenderer {
     const bowlId = state.bowlId || null;
     const boardTexKey = resolveBoardTextureKey(biomeKey, bowlId);
     const bowlTheme = bowlId ? BOWL_THEMES[bowlId] : null;
-    const biome = this._resolveBiomeWithBowl(biomeKey, bowlId);
+    const biome = this._resolveBiomeWithBowl(biomeKey, bowlId, boardTexKey);
     const cacheTag = bowlId ? `${boardTexKey}:${biomeKey}:${bowlId}` : boardTexKey;
     const t = timeMs / 1000;
     const [sx, sy] = particles.getShakeOffset();
@@ -317,7 +391,7 @@ export class Canvas2DRenderer {
       for (let c = 0; c < BOARD_SIZE; c++) {
         const cell = board.grid[r][c];
         if (cell === CRACKED) {
-          this._drawCrackedChasm(ctx, geom.projectIntersection(r, c), geom, biome, t, r, c);
+          this._drawCrackedChasm(ctx, geom.projectIntersection(r, c), geom, boardTexKey, t, r, c);
         } else if (board.voidSparks.has(keyOf(r, c))) {
           this._drawVoidSpark(ctx, geom.projectIntersection(r, c), t);
         }
@@ -422,7 +496,7 @@ export class Canvas2DRenderer {
     const bowlId = state.bowlId || null;
     const boardTexKey = resolveBoardTextureKey(biomeKey, bowlId);
     const bowlTheme = bowlId ? BOWL_THEMES[bowlId] : null;
-    const biome = this._resolveBiomeWithBowl(biomeKey, bowlId);
+    const biome = this._resolveBiomeWithBowl(biomeKey, bowlId, boardTexKey);
     const cacheTag = bowlId ? `${boardTexKey}:${biomeKey}:${bowlId}` : boardTexKey;
     const t = timeMs / 1000;
     const [sx, sy] = particles.getShakeOffset();
@@ -455,7 +529,7 @@ export class Canvas2DRenderer {
       for (let c = 0; c < BOARD_SIZE; c++) {
         const cell = board.grid[r][c];
         if (cell === CRACKED) {
-          this._drawCrackedChasm(ctx, geom.projectIntersection(r, c), geom, biome, t, r, c);
+          this._drawCrackedChasm(ctx, geom.projectIntersection(r, c), geom, boardTexKey, t, r, c);
         } else if (board.voidSparks.has(keyOf(r, c))) {
           this._drawVoidSpark(ctx, geom.projectIntersection(r, c), t);
         }
@@ -1863,37 +1937,6 @@ export class Canvas2DRenderer {
     }
   }
 
-  _drawBreathingRimSheen(ctx, biome, geom, t) {
-    // Perspective-exact breathing rune/lava moat glow matching BOARD_WGSL (m in [0.4206, 0.4280], alpha 0.34*pulse)!
-    const pulse = 0.82 + 0.18 * Math.sin(t * 2.2);
-    ctx.save();
-    ctx.beginPath();
-    const oTL = geom.projectBoard(-0.428, -0.428);
-    const oTR = geom.projectBoard(0.428, -0.428);
-    const oBR = geom.projectBoard(0.428, 0.428);
-    const oBL = geom.projectBoard(-0.428, 0.428);
-    ctx.moveTo(oTL.x, oTL.y);
-    ctx.lineTo(oTR.x, oTR.y);
-    ctx.lineTo(oBR.x, oBR.y);
-    ctx.lineTo(oBL.x, oBL.y);
-    ctx.closePath();
-
-    const iTL = geom.projectBoard(-0.4206, -0.4206);
-    const iTR = geom.projectBoard(0.4206, -0.4206);
-    const iBR = geom.projectBoard(0.4206, 0.4206);
-    const iBL = geom.projectBoard(-0.4206, 0.4206);
-    ctx.moveTo(iTL.x, iTL.y);
-    ctx.lineTo(iTR.x, iTR.y);
-    ctx.lineTo(iBR.x, iBR.y);
-    ctx.lineTo(iBL.x, iBL.y);
-    ctx.closePath();
-
-    ctx.fillStyle = biome.seam;
-    ctx.globalAlpha = 0.34 * pulse;
-    ctx.fill('evenodd');
-    ctx.restore();
-  }
-
   _drawScorchDecals(ctx, geom, particles) {
     if (!particles.scorchCount) return;
     ctx.save();
@@ -2134,14 +2177,15 @@ export class Canvas2DRenderer {
   }
 
   // Jagged blazing volcanic magma / crystal rock fracture foreshortened on the 38° board plane (assets/02 parity!)
-  _drawCrackedChasm(ctx, p, geom, biome, t, rIdx = 0, cIdx = 0) {
+  _drawCrackedChasm(ctx, p, geom, boardTexKey, t, rIdx = 0, cIdx = 0) {
     const r = p.scale * Math.max(22, (geom?.pitch || 76) * 0.40);
     const { aspectY } = getStone3DParams(geom?.thetaRad || 0, 1, p.scale);
     // High-visibility molten pulse floor (always >= 0.82 so Act III obsidian cracks never fade into dark stars!)
     const pulse = 0.90 + 0.10 * Math.sin(t * 3.4 + (rIdx * 1.3 + cIdx * 0.7));
     const seedRot = (((rIdx * 7 + cIdx * 13) % 5) - 2) * 0.16;
-    const isCrystal = biome.crystal === '#4ceeff';
-    const isMoss = biome.crystal === '#6cf2c2';
+    const isCrystal = boardTexKey === 'crystal' || boardTexKey === 'twin_stone';
+    const isMoss = boardTexKey === 'moss' || boardTexKey === 'jade';
+    const veinCol = isCrystal ? '#4ceeff' : (isMoss ? '#6cf2c2' : '#ff7033');
     const outerBloom0 = isCrystal
       ? `rgba(56, 236, 255, ${0.62 * pulse})`
       : (isMoss ? `rgba(82, 245, 190, ${0.58 * pulse})` : `rgba(255, 108, 22, ${0.70 * pulse})`);
@@ -2229,7 +2273,7 @@ export class Canvas2DRenderer {
     fillTaperedPolylines(branchArms, Math.max(2.2, r * 0.095));
 
     // 3. Blazing biome magma/crystal fissure veins tapering sharply to hairline tips (alpha ALWAYS >= 0.80!)
-    ctx.fillStyle = biome.crystal;
+    ctx.fillStyle = veinCol;
     ctx.globalAlpha = Math.min(1, 0.96 * pulse);
     fillTaperedPolylines(primaryArms, Math.max(2.7, r * 0.115));
     ctx.globalAlpha = Math.min(1, 0.86 * pulse);
@@ -2247,7 +2291,7 @@ export class Canvas2DRenderer {
     const core = ctx.createRadialGradient(-r * 0.02, -r * 0.02, r * 0.04, 0, 0, r * 0.42);
     core.addColorStop(0.00, hotCoreCol);
     core.addColorStop(0.36, midCoreCol);
-    core.addColorStop(0.72, biome.crystal);
+    core.addColorStop(0.72, veinCol);
     core.addColorStop(1.00, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = core;
     ctx.beginPath();

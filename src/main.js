@@ -73,10 +73,13 @@ const app = {
   deltaTimes: new Float32Array(60),
   frameIdx: 0,
   frameCount: 0,
+  pendingSwReload: false,
+  swReloading: false,
   _renderState: {
     board: null,
     encounter: null,
     biome: 'moss',
+    bowlId: null,
     intents: [],
     tenukiReadyIntentKeys: null,
     assistMode: true,
@@ -467,6 +470,11 @@ function drainCombatEventsToVfx(combat) {
 }
 
 function refreshUI() {
+  if (app.screen === 'title' && app.pendingSwReload && !app.swReloading) {
+    app.swReloading = true;
+    location.reload();
+    return;
+  }
   syncScreenPresentation();
   const activeCombat = getActiveCombat();
   const hasBossBanner = Boolean(app.screen === 'combat' && activeCombat?.getBossStatus()?.alive);
@@ -750,6 +758,11 @@ function openMap() {
   app.pushStep1Pos = null;
   app.hoverPos = null;
   saveRunState(app.run);
+  if (app.pendingSwReload && !app.swReloading) {
+    app.swReloading = true;
+    location.reload();
+    return;
+  }
   refreshUI();
 }
 
@@ -2115,6 +2128,28 @@ function frameLoop(now) {
 }
 
 async function boot() {
+  // Register SW & controllerchange listener BEFORE any await so an update finishing during font/WebGPU init is never missed!
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
+      if (app.swReloading) return;
+      if (app.screen === 'title') {
+        app.swReloading = true;
+        location.reload();
+      } else {
+        // Defer reload until the player returns to Map or Title so an active battle is never interrupted
+        app.pendingSwReload = true;
+      }
+    });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => { reg.update().catch(() => {}); })
+      .catch(() => {});
+  }
+
   app.sound.setMuted(app.meta.muted);
   app.sound.setMusicEnabled(app.meta.musicEnabled !== false);
   if (typeof document !== 'undefined' && document.fonts?.load) {
@@ -2143,10 +2178,6 @@ async function boot() {
       scheduleNextFrame();
     }
   });
-
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  }
 
   // Bind test bridge before optional ?scene= query routing
   window.__STONE_BREAKER__ = {

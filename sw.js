@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stone-breaker-v14';
+const CACHE_NAME = 'stone-breaker-v15';
 
 const CORE_ASSETS = [
   './',
@@ -144,47 +144,134 @@ const ART_ASSETS = [
   './assets/ui/map_node_event.webp',
 ];
 
+function isValidResponse(res, pathname, isNav) {
+  if (!res || res.status !== 200 || res.redirected || res.type !== 'basic') return false;
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (!ct) return true;
+  if (isNav || pathname.endsWith('/') || pathname.endsWith('.html')) return ct.includes('text/html');
+  if (pathname.endsWith('.js')) return ct.includes('javascript');
+  if (pathname.endsWith('.css')) return ct.includes('text/css');
+  if (pathname.endsWith('.json')) return ct.includes('json');
+  if (pathname.endsWith('.webp')) return ct.includes('image/webp');
+  if (pathname.endsWith('.svg')) return ct.includes('image/svg');
+  if (pathname.endsWith('.woff2')) return ct.includes('font') || ct.includes('octet-stream');
+  return true;
+}
+
+async function precacheFresh(cache, url) {
+  const resolved = new URL(url, self.registration.scope);
+  const isNav = resolved.pathname.endsWith('/') || resolved.pathname.endsWith('.html');
+  const res = await fetch(new Request(resolved.href, { cache: 'reload' }));
+  if (!isValidResponse(res, resolved.pathname, isNav)) {
+    throw new Error(`Invalid precache response for ${url}: status=${res?.status} ct=${res?.headers?.get('content-type')}`);
+  }
+  await cache.put(url, res);
+}
+
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      await cache.addAll(CORE_ASSETS).catch(() => {});
-      // Precache WebP art assets in small settled batches so one transient error never empties the cache
-      const BATCH = 12;
+      // Atomic precache: abort install on failure so an existing complete offline cache is never wiped!
+      await Promise.all(CORE_ASSETS.map((url) => precacheFresh(cache, url)));
+      const BATCH = 16;
       for (let i = 0; i < ART_ASSETS.length; i += BATCH) {
         const slice = ART_ASSETS.slice(i, i + BATCH);
-        await Promise.allSettled(slice.map((url) => cache.add(url)));
+        await Promise.all(slice.map((url) => precacheFresh(cache, url)));
       }
+      await self.skipWaiting();
     })
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
+
+function fetchWithTimeout(req, timeoutMs) {
+  if (typeof AbortController === 'undefined') return fetch(req);
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+  return fetch(req, { signal: ctrl.signal }).finally(() => clearTimeout(tid));
+}
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
   const isNav = req.mode === 'navigate';
-  e.respondWith(
-    caches.match(req, { ignoreSearch: isNav }).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((res) => {
-        try {
-          const url = new URL(req.url);
-          if (res && res.status === 200 && url.origin === self.location.origin) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, copy).catch(() => {})).catch(() => {});
+  const scopePath = new URL('./', self.registration.scope).pathname;
+  const isAppShellNav = isNav && (url.pathname === scopePath || url.pathname === `${scopePath}index.html`);
+  const isCodeOrShell = isNav || /\.(html|js|css|json)$/.test(url.pathname) || url.pathname.endsWith('/');
+
+  if (isCodeOrShell) {
+    // Network-first with ETag revalidation (bypasses GitHub Pages max-age=600) + fast 2.5s offline/captive-portal fallback
+    const netReq = new Request(req.url, { cache: 'no-cache' });
+    const cacheKey = isAppShellNav ? './index.html' : req;
+    let finishBg;
+    e.waitUntil(new Promise((r) => { finishBg = r; }));
+    e.respondWith(
+      fetchWithTimeout(netReq, 2500)
+        .then((res) => {
+          if (!isValidResponse(res, url.pathname, isNav)) {
+            throw new Error(`Rejected response for ${url.pathname}`);
           }
-        } catch {}
-        return res;
-      });
-    })
+          const copy = res.clone();
+          caches.open(CACHE_NAME)
+            .then((c) => c.put(cacheKey, copy))
+            .catch(() => {})
+            .finally(finishBg);
+          return res;
+        })
+        .catch(() => {
+          finishBg();
+          return caches.open(CACHE_NAME)
+            .then((c) =>
+              c.match(cacheKey, { ignoreSearch: isAppShellNav }).then((cached) => {
+                if (cached) return cached;
+                if (isAppShellNav) return c.match('./').then((r) => r || Response.error());
+                return Response.error();
+              })
+            )
+            .catch(() => Response.error());
+        })
+    );
+    return;
+  }
+
+  // Binary art & font assets: instant cache-first from versioned CACHE_NAME (100% offline cruise speed)
+  let finishBg;
+  e.waitUntil(new Promise((r) => { finishBg = r; }));
+  e.respondWith(
+    caches.open(CACHE_NAME)
+      .then((c) =>
+        c.match(req).then((cached) => {
+          if (cached) {
+            finishBg();
+            return cached;
+          }
+          return fetch(req).then((res) => {
+            if (!isValidResponse(res, url.pathname, false)) {
+              finishBg();
+              return Response.error();
+            }
+            const copy = res.clone();
+            c.put(req, copy).catch(() => {}).finally(finishBg);
+            return res;
+          }).catch(() => {
+            finishBg();
+            return Response.error();
+          });
+        })
+      )
+      .catch(() => {
+        finishBg();
+        return fetch(req).catch(() => Response.error());
+      })
   );
 });

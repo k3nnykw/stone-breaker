@@ -309,7 +309,7 @@ export const BOWL_THEMES = {
     },
     moteColors: ['#ffe48a', '#ffb85c', '#a8f4c6'],
     rayColor: 'rgba(255, 212, 128, 0.068)',
-    boardOverrides: { seam: '#e8b954', crystal: '#ffd670', hoshi: '#ffd978', glow: 'rgba(232, 185, 84, 0.24)', slabWash: 'rgba(218, 162, 64, 0.07)' },
+    boardOverrides: { crystal: '#ffd670', hoshi: '#ffd978', glow: 'rgba(232, 185, 84, 0.24)' },
   },
   obsidian: {
     worldName: 'Volcanic Magma Caldera',
@@ -326,7 +326,7 @@ export const BOWL_THEMES = {
     },
     moteColors: ['#ff6a2c', '#ffb648', '#ff3d24'],
     rayColor: 'rgba(255, 102, 46, 0.072)',
-    boardOverrides: { seam: '#ff642e', crystal: '#ff8a48', hoshi: '#ffa052', glow: 'rgba(255, 96, 40, 0.30)', slabWash: 'rgba(220, 56, 24, 0.11)' },
+    boardOverrides: { crystal: '#ff8a48', hoshi: '#f2b852', glow: 'rgba(255, 96, 40, 0.30)' },
   },
   jade: {
     worldName: 'Imperial Jade Lotus Pond',
@@ -343,7 +343,7 @@ export const BOWL_THEMES = {
     },
     moteColors: ['#56f4c4', '#a8ffea', '#ffb0d8'],
     rayColor: 'rgba(68, 240, 190, 0.072)',
-    boardOverrides: { seam: '#3ef0ba', crystal: '#72ffd6', hoshi: '#7efad4', glow: 'rgba(62, 240, 186, 0.28)', slabWash: 'rgba(32, 196, 148, 0.10)' },
+    boardOverrides: { crystal: '#72ffd6', hoshi: '#7efad4', glow: 'rgba(62, 240, 186, 0.28)' },
   },
   twin_stone: {
     worldName: 'Astral Marble Observatory',
@@ -360,7 +360,7 @@ export const BOWL_THEMES = {
     },
     moteColors: ['#f2f6ff', '#b8ceff', '#d4e2ff'],
     rayColor: 'rgba(218, 230, 255, 0.068)',
-    boardOverrides: { seam: '#d8e4ff', crystal: '#eef4ff', hoshi: '#e6eeff', glow: 'rgba(212, 226, 255, 0.26)', slabWash: 'rgba(170, 192, 232, 0.08)' },
+    boardOverrides: { crystal: '#eef4ff', hoshi: '#e6eeff', glow: 'rgba(212, 226, 255, 0.26)' },
   },
   porcelain: {
     worldName: 'Kintsugi Twilight Garden',
@@ -377,7 +377,7 @@ export const BOWL_THEMES = {
     },
     moteColors: ['#ffb8cb', '#ffe296', '#ff8fb0'],
     rayColor: 'rgba(255, 196, 168, 0.068)',
-    boardOverrides: { seam: '#f5cc72', crystal: '#ffb6c8', hoshi: '#ffd884', glow: 'rgba(245, 204, 114, 0.26)', slabWash: 'rgba(226, 148, 164, 0.09)' },
+    boardOverrides: { crystal: '#ffb6c8', hoshi: '#ffd884', glow: 'rgba(245, 204, 114, 0.26)' },
   },
   golden: {
     worldName: 'Imperial Dragon Treasury',
@@ -394,7 +394,7 @@ export const BOWL_THEMES = {
     },
     moteColors: ['#ffe468', '#ffb830', '#fff2a8'],
     rayColor: 'rgba(255, 214, 88, 0.082)',
-    boardOverrides: { seam: '#ffd24c', crystal: '#ffe478', hoshi: '#ffe26a', glow: 'rgba(255, 210, 76, 0.30)', slabWash: 'rgba(240, 186, 48, 0.11)' },
+    boardOverrides: { crystal: '#ffe478', hoshi: '#ffe26a', glow: 'rgba(255, 210, 76, 0.30)' },
   },
   fog_glass: {
     worldName: 'Glacial Aurora Monastery',
@@ -411,7 +411,7 @@ export const BOWL_THEMES = {
     },
     moteColors: ['#e8fbff', '#8ee8ff', '#c4d8ff'],
     rayColor: 'rgba(136, 236, 255, 0.085)',
-    boardOverrides: { seam: '#7ce8ff', crystal: '#bceeff', hoshi: '#a8f2ff', glow: 'rgba(124, 232, 255, 0.30)', slabWash: 'rgba(116, 212, 248, 0.13)' },
+    boardOverrides: { crystal: '#bceeff', hoshi: '#a8f2ff', glow: 'rgba(124, 232, 255, 0.30)' },
   },
   masters_slate: {
     worldName: 'Ink-Wash Storm Summit',
@@ -428,7 +428,7 @@ export const BOWL_THEMES = {
     },
     moteColors: ['#c8a8ff', '#9278ff', '#e4d8ff'],
     rayColor: 'rgba(168, 136, 255, 0.078)',
-    boardOverrides: { seam: '#b492ff', crystal: '#d4beff', hoshi: '#cbb2ff', glow: 'rgba(180, 146, 255, 0.28)', slabWash: 'rgba(116, 88, 206, 0.12)' },
+    boardOverrides: { crystal: '#d4beff', hoshi: '#cbb2ff', glow: 'rgba(180, 146, 255, 0.28)' },
   },
 };
 
