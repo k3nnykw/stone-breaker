@@ -8,7 +8,34 @@ export const BOARD_TEXTURE_URLS = {
   moss: './assets/boards/act1_moss.webp',
   crystal: './assets/boards/act2_crystal.webp',
   obsidian: './assets/boards/act3_obsidian.webp',
+  jade: './assets/boards/bowl_jade.webp',
+  porcelain: './assets/boards/bowl_porcelain.webp',
+  twin_stone: './assets/boards/bowl_twin_stone.webp',
+  golden: './assets/boards/bowl_golden.webp',
+  slate: './assets/boards/bowl_slate.webp',
 };
+
+const BOWL_TO_BOARD_KEY = {
+  obsidian: 'obsidian',
+  fog_glass: 'crystal',
+  jade: 'jade',
+  porcelain: 'porcelain',
+  twin_stone: 'twin_stone',
+  golden: 'golden',
+  masters_slate: 'slate',
+};
+
+/**
+ * Single-source-of-truth board texture key resolver across WebGPU & Canvas2D:
+ * - Specialized Enchanted Bowls render their bespoke signature carved board from Floor 1.
+ * - Kaya Wood Bowl (and Tutorial / default) journeys across Act 1 Kaya, Act 2 Crystal, Act 3 Obsidian.
+ */
+export function resolveBoardTextureKey(actBiome, bowlId = null) {
+  if (bowlId && Object.prototype.hasOwnProperty.call(BOWL_TO_BOARD_KEY, bowlId)) {
+    return BOWL_TO_BOARD_KEY[bowlId];
+  }
+  return actBiome === 'crystal' ? 'crystal' : (actBiome === 'obsidian' ? 'obsidian' : 'moss');
+}
 
 export const STONE_SPRITE_URLS = {
   stone_white_3d: './assets/ui/stone_white_3d.webp',
@@ -57,7 +84,7 @@ export class BoardAssetLoader {
   constructor() {
     this.bitmaps = new Map();  // biome -> ImageBitmap | HTMLImageElement
     this.sprites = new Map();  // spriteKey -> ImageBitmap | HTMLImageElement (dedicated UI/3D stone slot!)
-    this.versions = { moss: 0, crystal: 0, obsidian: 0 };
+    this.versions = Object.fromEntries(Object.keys(BOARD_TEXTURE_URLS).map(k => [k, 0]));
     this.listeners = new Set();
     this.started = false;
     latestLoader = this;

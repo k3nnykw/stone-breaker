@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stone-breaker-v13';
+const CACHE_NAME = 'stone-breaker-v14';
 
 const CORE_ASSETS = [
   './',
@@ -46,10 +46,15 @@ const ART_ASSETS = [
   './assets/bg/meditation_shrine.webp',
   './assets/bg/victory_altar.webp',
   './assets/bg/defeat_ruins.webp',
-  // 3 Carved Stone Boards
+  // 8 Bespoke Carved Stone Boards (Act + Per-Bowl Signature Boards)
   './assets/boards/act1_moss.webp',
   './assets/boards/act2_crystal.webp',
   './assets/boards/act3_obsidian.webp',
+  './assets/boards/bowl_jade.webp',
+  './assets/boards/bowl_porcelain.webp',
+  './assets/boards/bowl_twin_stone.webp',
+  './assets/boards/bowl_golden.webp',
+  './assets/boards/bowl_slate.webp',
   // 8 Enchanted Go Bowls
   './assets/bowls/kaya.webp',
   './assets/bowls/obsidian.webp',

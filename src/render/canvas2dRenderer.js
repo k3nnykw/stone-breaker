@@ -12,6 +12,7 @@
 
 import { BLACK, BOARD_SIZE, CRACKED, HOSHI_KEYS, WHITE, keyOf, parseKey } from '../engine/goBoard.js';
 import { BOWL_THEMES } from '../engine/content.js';
+import { resolveBoardTextureKey } from './assetLoader.js';
 import { STONE_SPRITE_REG, getLocalPitch, getStone3DParams, isBossDemonStone, isBossEncounter } from './renderer.js';
 
 export { STONE_SPRITE_REG };
@@ -270,9 +271,10 @@ export class Canvas2DRenderer {
     const ctx = this.ctx;
     const biomeKey = state.biome === 'crystal' ? 'crystal' : (state.biome === 'obsidian' ? 'obsidian' : 'moss');
     const bowlId = state.bowlId || null;
+    const boardTexKey = resolveBoardTextureKey(biomeKey, bowlId);
     const bowlTheme = bowlId ? BOWL_THEMES[bowlId] : null;
     const biome = this._resolveBiomeWithBowl(biomeKey, bowlId);
-    const cacheTag = bowlId ? `${biomeKey}:${bowlId}` : biomeKey;
+    const cacheTag = bowlId ? `${boardTexKey}:${biomeKey}:${bowlId}` : boardTexKey;
     const t = timeMs / 1000;
     const [sx, sy] = particles.getShakeOffset();
 
@@ -292,7 +294,7 @@ export class Canvas2DRenderer {
     ctx.translate(sx, sy);
 
     // 2. Cached Carved 3D Stone Slab + Chasm Drop Shadow + Etched 9x9 Grid + Hoshi Stars (1 drawImage!)
-    this._ensureSlabCache(biomeKey, biome, geom, cacheTag);
+    this._ensureSlabCache(boardTexKey, biome, geom, cacheTag);
     if (this.slabCache) {
       ctx.drawImage(
         this.slabCache,
@@ -304,10 +306,7 @@ export class Canvas2DRenderer {
     }
 
     // 2b. Cached Sculpted 3D Architectural Board Frame (Corner Bastions, Edge Clasps, Temple Pedestal — shared 1:1 with WebGPU!)
-    this._drawArchitecturalBoardFrame(ctx, biomeKey, biome, geom, t, cacheTag);
-
-    // Subtle animated breathing rune sheen along the slab bezel
-    this._drawBreathingRimSheen(ctx, biome, geom, t);
+    this._drawArchitecturalBoardFrame(ctx, boardTexKey, biome, geom, t, cacheTag);
 
     // 3. Bomb Scorch Decals (stored in board coords)
     this._drawScorchDecals(ctx, geom, particles);
@@ -421,9 +420,10 @@ export class Canvas2DRenderer {
     const ctx = this.ctx;
     const biomeKey = state.biome === 'crystal' ? 'crystal' : (state.biome === 'obsidian' ? 'obsidian' : 'moss');
     const bowlId = state.bowlId || null;
+    const boardTexKey = resolveBoardTextureKey(biomeKey, bowlId);
     const bowlTheme = bowlId ? BOWL_THEMES[bowlId] : null;
     const biome = this._resolveBiomeWithBowl(biomeKey, bowlId);
-    const cacheTag = bowlId ? `${biomeKey}:${bowlId}` : biomeKey;
+    const cacheTag = bowlId ? `${boardTexKey}:${biomeKey}:${bowlId}` : boardTexKey;
     const t = timeMs / 1000;
     const [sx, sy] = particles.getShakeOffset();
     const board = state.board;
@@ -443,18 +443,9 @@ export class Canvas2DRenderer {
 
     ctx.translate(sx, sy);
 
-    // Subtle per-Bowl atmospheric wash across the carved slab surface (keeps stone texture sharp!)
-    if (biome.slabWash && geom.boardSize > 0) {
-      ctx.save();
-      this._traceBoardOutline(ctx, geom, 0.468);
-      ctx.fillStyle = biome.slabWash;
-      ctx.fill();
-      ctx.restore();
-    }
-
     // Sculpted 3D Architectural Board Frame (Corner Bastions, Mid-Edge Bronze Clasps, Recessed Tablet Rim,
     // and Carved Temple-Relief Front Pedestal Cliff — cached 1 drawImage/frame, 100% WebGPU/Canvas2D parity!)
-    this._drawArchitecturalBoardFrame(ctx, biomeKey, biome, geom, t, cacheTag);
+    this._drawArchitecturalBoardFrame(ctx, boardTexKey, biome, geom, t, cacheTag);
 
     // Bomb scorch decals
     this._drawScorchDecals(ctx, geom, particles);
@@ -790,11 +781,7 @@ export class Canvas2DRenderer {
         const dh = (pL1.y - pL0.y) + 0.75;
         ctx.drawImage(boardImg, 0, f0 * ih, iw, Math.max(1, (f1 - f0) * ih + 0.5), dx, dy, dw, dh);
       }
-      // Subtle vignette & per-Bowl atmospheric stone wash for stone contrast
-      if (biome.slabWash) {
-        ctx.fillStyle = biome.slabWash;
-        ctx.fillRect(bl.x - 10, tl.y - 10, (br.x - bl.x) + 20, (bl.y - tl.y) + 20);
-      }
+      // Subtle soft edge vignette for crisp White/Black stone contrast (bespoke board texture renders pure!)
       const vig = ctx.createRadialGradient(geom.centerX, geom.centerY - 10, geom.boardSize * 0.14, geom.centerX, geom.centerY, geom.boardSize * 0.62);
       vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
       vig.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
@@ -962,28 +949,59 @@ export class Canvas2DRenderer {
       return v - Math.floor(v);
     };
 
-    // Biome-authentic weathered antique bronze / oxidized pewter-bronze / dark furnace-bronze palettes
-    // matched directly to the hand-painted 1024x1024 textures & reference targets (ZERO flat pastel/canary fills!)
-    const pal = biomeKey === 'crystal'
-      ? {
+    // Board-authentic weathered antique bronze / pewter / dark lacquer / imperial jade / furnace-bronze palettes
+    // matched 1:1 to every bespoke 1024x1024 carved board texture (ZERO mismatched moss or flat fills!)
+    const FRAME_PALS = {
+      crystal: {
         hi: '#bcc8ce', mid: '#6e767c', dark: '#2a333d', edge: '#131920',
         warmEdge: '#a89674', patina: 'rgba(104, 186, 212, 0.18)',
         stoneHi: '#4e5d6b', stoneMid: '#303d49', stoneDark: '#19222c', stoneDeep: '#0d131a',
         seam: '#56d8f8', gem: '#86efff',
-      }
-      : (biomeKey === 'obsidian'
-        ? {
-          hi: '#d4a15d', mid: '#7d5225', dark: '#2e1d11', edge: '#140b06',
-          warmEdge: '#b87d3c', patina: 'rgba(16, 8, 12, 0.34)',
-          stoneHi: '#453e47', stoneMid: '#2a242d', stoneDark: '#161219', stoneDeep: '#0c090e',
-          seam: '#ff6e2e', gem: '#ff8a3a',
-        }
-        : {
-          hi: '#d7be84', mid: '#8e6c3a', dark: '#3d2c15', edge: '#1f150a',
-          warmEdge: '#b79758', patina: 'rgba(66, 114, 86, 0.24)',
-          stoneHi: '#6b6753', stoneMid: '#474537', stoneDark: '#23241c', stoneDeep: '#13140f',
-          seam: '#52d6b6', gem: '#4ef0d8',
-        });
+      },
+      obsidian: {
+        hi: '#d4a15d', mid: '#7d5225', dark: '#2e1d11', edge: '#140b06',
+        warmEdge: '#b87d3c', patina: 'rgba(16, 8, 12, 0.34)',
+        stoneHi: '#453e47', stoneMid: '#2a242d', stoneDark: '#161219', stoneDeep: '#0c090e',
+        seam: '#ff6e2e', gem: '#ff8a3a',
+      },
+      jade: {
+        hi: '#c4ab74', mid: '#6d5e3a', dark: '#29291d', edge: '#121510',
+        warmEdge: '#9e8b58', patina: 'rgba(42, 92, 74, 0.28)',
+        stoneHi: '#486058', stoneMid: '#2d3f39', stoneDark: '#17231f', stoneDeep: '#0c1311',
+        seam: '#58c4a0', gem: '#4ee0ad',
+      },
+      porcelain: {
+        hi: '#e2c388', mid: '#926f3c', dark: '#361f1e', edge: '#190d0e',
+        warmEdge: '#c89b62', patina: 'rgba(54, 24, 30, 0.30)',
+        stoneHi: '#563e3c', stoneMid: '#382524', stoneDark: '#201314', stoneDeep: '#120a0b',
+        seam: '#e8c474', gem: '#f2b898',
+      },
+      twin_stone: {
+        hi: '#d2d4dc', mid: '#7c808c', dark: '#303440', edge: '#151820',
+        warmEdge: '#b8b09c', patina: 'rgba(116, 134, 178, 0.20)',
+        stoneHi: '#525968', stoneMid: '#333946', stoneDark: '#1b2029', stoneDeep: '#0e1117',
+        seam: '#b8ccf2', gem: '#a4b8e8',
+      },
+      golden: {
+        hi: '#e6be6c', mid: '#986d2a', dark: '#3c260d', edge: '#1c1005',
+        warmEdge: '#d4a148', patina: 'rgba(64, 36, 12, 0.26)',
+        stoneHi: '#624b33', stoneMid: '#41301f', stoneDark: '#241910', stoneDeep: '#140d07',
+        seam: '#f0c458', gem: '#e68842',
+      },
+      slate: {
+        hi: '#a8a29c', mid: '#5f5a58', dark: '#27242a', edge: '#111014',
+        warmEdge: '#8a827a', patina: 'rgba(72, 62, 92, 0.22)',
+        stoneHi: '#48474c', stoneMid: '#2e2d33', stoneDark: '#19181d', stoneDeep: '#0e0d11',
+        seam: '#9e8cd8', gem: '#9a7ecc',
+      },
+      moss: {
+        hi: '#d7be84', mid: '#8e6c3a', dark: '#3d2c15', edge: '#1f150a',
+        warmEdge: '#b79758', patina: 'rgba(66, 98, 62, 0.20)',
+        stoneHi: '#6c5f48', stoneMid: '#483f2f', stoneDark: '#262118', stoneDeep: '#15120d',
+        seam: '#d8b468', gem: '#e8b658',
+      },
+    };
+    const pal = FRAME_PALS[biomeKey] || FRAME_PALS.moss;
 
     // Helper: draw 3D-shaded hammered-bronze domed rivet
     const drawRivet = (rx, ry, rr) => {
@@ -1153,7 +1171,11 @@ export class Canvas2DRenderer {
             ctx.strokeStyle = 'rgba(110, 228, 255, 0.34)';
             ctx.lineWidth = 0.95;
             ctx.beginPath(); ctx.moveTo(ix + (ox - ix) * 0.18, iy + (oy - iy) * 0.18); ctx.lineTo(mx, my); ctx.stroke();
-          } else {
+          } else if (biomeKey === 'porcelain' || biomeKey === 'golden') {
+            ctx.strokeStyle = 'rgba(232, 192, 102, 0.38)';
+            ctx.lineWidth = 0.95;
+            ctx.beginPath(); ctx.moveTo(ix + (ox - ix) * 0.18, iy + (oy - iy) * 0.18); ctx.lineTo(mx, my); ctx.stroke();
+          } else if (biomeKey === 'moss') {
             ctx.fillStyle = 'rgba(62, 102, 48, 0.56)';
             ctx.beginPath(); ctx.arc(mx, my, 2.0 * scaleUnit, 0, Math.PI * 2); ctx.fill();
             ctx.fillStyle = 'rgba(98, 136, 62, 0.42)';

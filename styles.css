@@ -1203,25 +1203,38 @@ html, body {
   display: block;
   cursor: pointer;
   pointer-events: auto;
+  isolation: isolate;
   transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
   transform-origin: center bottom;
-  transition: transform 0.14s ease, filter 0.14s ease;
-  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.85));
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.85);
   touch-action: none;
 }
 .magic-card + .magic-card {
   margin-left: var(--card-overlap, 6px);
 }
 .magic-card.upgraded {
-  filter: drop-shadow(0 0 12px rgba(82, 235, 255, 0.62)) drop-shadow(0 10px 18px rgba(0, 0, 0, 0.85));
+  box-shadow: 0 0 14px rgba(82, 235, 255, 0.65), 0 10px 20px rgba(0, 0, 0, 0.85);
 }
 .magic-card.unplayable {
   opacity: 1;
-  filter: brightness(0.58) saturate(0.35) contrast(0.95) drop-shadow(0 8px 14px rgba(0, 0, 0, 0.8));
+  box-shadow: 0 8px 14px rgba(0, 0, 0, 0.8);
+}
+.magic-card.unplayable::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  background: rgba(8, 12, 20, 0.44);
+  pointer-events: none;
+  z-index: 6;
+}
+.magic-card.unplayable .card-art-img {
+  opacity: 0.62;
 }
 .magic-card.selected, .magic-card:hover {
   transform: translateY(-10px) rotate(0deg) scale(1.03);
-  filter: drop-shadow(0 0 18px rgba(255, 218, 92, 0.78)) drop-shadow(0 14px 24px rgba(0, 0, 0, 0.92));
+  box-shadow: 0 0 18px rgba(255, 218, 92, 0.82), 0 14px 24px rgba(0, 0, 0, 0.92);
   z-index: 12;
 }
 @media (orientation: portrait) {
@@ -1230,7 +1243,7 @@ html, body {
   }
 }
 .magic-card.spotlight-card {
-  filter: drop-shadow(0 0 22px rgba(255, 218, 72, 0.96));
+  box-shadow: 0 0 22px rgba(255, 218, 72, 0.96), 0 10px 20px rgba(0, 0, 0, 0.85);
   animation: pulseCard 1.1s infinite alternate;
   z-index: 10;
 }
@@ -1289,7 +1302,7 @@ html, body {
   line-height: 1;
   display: flex; align-items: center; justify-content: center;
   text-shadow: 0 2px 5px rgba(0, 0, 0, 0.95);
-  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.85));
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.85);
   z-index: 5;
 }
 
@@ -1344,7 +1357,7 @@ html, body {
   line-height: 1.18;
   color: #1a1108;
   text-align: center;
-  overflow: hidden;
+  overflow: visible;
 }
 
 /* Compact Cards Mode when usableH <= 745 (iPad Mini: 158x192pt card, 14.0pt Lora body, 13.5pt/12.2pt Cinzel title, 18.0pt orb!) */
@@ -1947,10 +1960,11 @@ html, body {
   border-radius: 9px;
   background: transparent;
   flex-shrink: 0;
-  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.84));
+  isolation: isolate;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.84);
 }
 .sculpted-card.upgraded {
-  filter: drop-shadow(0 0 12px rgba(82, 235, 255, 0.65)) drop-shadow(0 8px 16px rgba(0, 0, 0, 0.84));
+  box-shadow: 0 0 14px rgba(82, 235, 255, 0.68), 0 8px 18px rgba(0, 0, 0, 0.84);
 }
 .sculpted-card.card-tempo .card-frame-overlay { background-image: url('./assets/ui/card_frame_gold.webp'); }
 .sculpted-card.card-storm .card-frame-overlay { background-image: url('./assets/ui/card_frame_storm.webp'); }

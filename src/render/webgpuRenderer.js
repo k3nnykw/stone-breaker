@@ -12,6 +12,7 @@
  */
 
 import { BLACK, BOARD_SIZE, WHITE, keyOf } from '../engine/goBoard.js';
+import { BOARD_TEXTURE_URLS, resolveBoardTextureKey } from './assetLoader.js';
 import { STONE_SPRITE_REG, getLocalPitch, getStone3DParams, isBossDemonStone, isBossEncounter } from './renderer.js';
 
 const BLACK_RIM_TINTS = {
@@ -158,15 +159,11 @@ fn noise(p: vec2<f32>) -> f32 {
     let n = noise(vec2<f32>(bx, by) * 32.0) * 0.06 + noise(vec2<f32>(bx, by) * 96.0) * 0.025;
 
     if (u.hasBoardTex > 0.5) {
-      // Sample hand-painted carved stone altar texture with subtle animated bevel & ambient shading
-      let vig = 1.0 - 0.16 * length(vec2<f32>(bx, by) * 1.4);
+      // Sample hand-painted bespoke carved stone altar texture cleanly (ZERO artificial neon inner rectangle!)
+      let vig = 1.0 - 0.14 * length(vec2<f32>(bx, by) * 1.4);
       col = texSlab * vig;
-      // Subtle breathing luminous rune energy along the carved inner bezel seam
-      if (abs(m - 0.422) < 0.006) {
-        col = mix(col, glowCol, 0.34 * pulse);
-      }
       if (m > 0.494) {
-        col = mix(col, trimCol, 0.65);
+        col = mix(col, trimCol, 0.52);
       }
     } else {
       // Crisp procedural fallback while WebP decodes (~20ms)
@@ -459,10 +456,11 @@ export class WebGPURenderer {
     this.screenUniformArr = new Float32Array(4); // 16 bytes
     this.instArr = new Float32Array(this.maxInstances * this.instStride);
 
-    // Per-biome texture & cached GPUBindGroup tables
-    this.biomeTextures = { moss: null, crystal: null, obsidian: null };
-    this.biomeHasTex = { moss: 0, crystal: 0, obsidian: 0 };
-    this.biomeBindGroups = { moss: null, crystal: null, obsidian: null };
+    // Per-board texture & cached GPUBindGroup tables (all Act & bespoke Bowl boards!)
+    const boardKeys = Object.keys(BOARD_TEXTURE_URLS);
+    this.biomeTextures = Object.fromEntries(boardKeys.map(k => [k, null]));
+    this.biomeHasTex = Object.fromEntries(boardKeys.map(k => [k, 0]));
+    this.biomeBindGroups = Object.fromEntries(boardKeys.map(k => [k, null]));
   }
 
   _buildBiomeBindGroup(biome, tex) {
@@ -577,9 +575,9 @@ export class WebGPURenderer {
         ? await this.device.createRenderPipelineAsync(boardPipeDesc)
         : this.device.createRenderPipeline(boardPipeDesc);
 
-      this._buildBiomeBindGroup('moss', this.fallbackTex);
-      this._buildBiomeBindGroup('crystal', this.fallbackTex);
-      this._buildBiomeBindGroup('obsidian', this.fallbackTex);
+      for (const k of Object.keys(BOARD_TEXTURE_URLS)) {
+        this._buildBiomeBindGroup(k, this.fallbackTex);
+      }
 
       this.screenUniformBuf = this.device.createBuffer({
         size: 16,
@@ -647,8 +645,10 @@ export class WebGPURenderer {
     if (!this.canvas || this.canvas.width <= 0 || this.canvas.height <= 0) return false;
     try {
       const t = timeMs / 1000;
-      const biomeKey = state.biome === 'crystal' ? 'crystal' : (state.biome === 'obsidian' ? 'obsidian' : 'moss');
-      const biomeId = biomeKey === 'crystal' ? 1 : (biomeKey === 'obsidian' ? 2 : 0);
+      const boardTexKey = resolveBoardTextureKey(state.biome, state.bowlId);
+      const biomeId = (boardTexKey === 'crystal' || boardTexKey === 'twin_stone' || boardTexKey === 'slate')
+        ? 1
+        : (boardTexKey === 'obsidian' ? 2 : 0);
       const [sx, sy] = particles.getShakeOffset();
 
       // Update Pass 1 uniforms (zero allocation!)
@@ -662,7 +662,7 @@ export class WebGPURenderer {
       u[6] = geom.boardSize;
       u[7] = geom.thetaRad;
       u[8] = geom.slabSkirtPx || 0;
-      u[9] = this.biomeHasTex[biomeKey] || 0;
+      u[9] = this.biomeHasTex[boardTexKey] || 0;
       u[10] = geom.dMult || 1.78;
       u[11] = 0;
       this.device.queue.writeBuffer(this.boardUniformBuf, 0, u);
@@ -750,7 +750,7 @@ export class WebGPURenderer {
         }],
       });
       pass.setPipeline(this.boardPipeline);
-      pass.setBindGroup(0, this.biomeBindGroups[biomeKey]);
+      pass.setBindGroup(0, this.biomeBindGroups[boardTexKey] || this.biomeBindGroups.moss);
       pass.draw(3);
 
       if (count > 0) {
